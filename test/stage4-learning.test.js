@@ -167,6 +167,40 @@ test("cost 普通文本只本地登记材料，不调用模型且重启不重复
   assert.equal(learning.countInputs({ pipeline: "memory" }), 1);
 });
 
+test("后台记忆处理按 scope 消费 pending 输入", async (t) => {
+  const { store, learning } = await fixture(t);
+  const cfg = config();
+  let calls = 0;
+  const memory = new MemoryManager({
+    getConfig: () => cfg,
+    store,
+    learning,
+    chat: async () => {
+      calls += 1;
+      return memoryReply("用户喜欢猫");
+    },
+    logger: noopLogger,
+  });
+
+  await memory.afterTurn({
+    event: memoryEvent(),
+    memoryKey: "10001",
+    history: [],
+    config: cfg,
+    allowModel: false,
+  });
+  assert.equal(learning.countInputs({ pipeline: "memory", status: "pending" }), 1);
+
+  const result = await memory.processBackgroundLearning({ config: cfg });
+  assert.equal(result.processed, 1);
+  assert.equal(result.saved, 1);
+  assert.equal(calls, 1);
+  assert.equal(
+    learning.countInputs({ pipeline: "memory", status: "pending" }),
+    0,
+  );
+});
+
 test("review 模式只判断一次，处理后重启不再调用模型", async (t) => {
   const { store, learning } = await fixture(t);
   const cfg = config();

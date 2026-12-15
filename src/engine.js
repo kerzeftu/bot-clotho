@@ -30,6 +30,8 @@ import {
 } from "./compat/conversation.js";
 import {
   createFailedOutcome,
+  createReplyOutcome,
+  createSilentOutcome,
   normalizeGenerationOutcome,
 } from "./conversation/outcome.js";
 import { explicitMemoryDirective } from "./memory.js";

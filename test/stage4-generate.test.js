@@ -578,3 +578,28 @@ test("publish_qzone 未返回 sent 时不伪成功且不重试", async (t) => {
   const [content] = toolMessages(engineChat[1].messages);
   assert.match(content.error, /QQ 空间发布未成功（unknown）/);
 });
+
+test("Engine.generate 正常文本回复产出 reply outcome", async (t) => {
+  const { store } = await createStore(t);
+  const config = baseConfig();
+  const engine = new Engine({
+    getConfig: () => config,
+    store,
+    services: {
+      chat: async () => {
+        throw new Error("不应直接调用 Engine chat");
+      },
+      reviewChat: null,
+    },
+  });
+  const outcome = await engine.generate({
+    config,
+    context: {
+      messages: [{ role: "user", content: "你好" }],
+      historyRows: [],
+    },
+    chat: async () => aiReply("你好呀"),
+  });
+  assert.equal(outcome.kind, "reply");
+  assert.equal(outcome.reply.text, "你好呀");
+});

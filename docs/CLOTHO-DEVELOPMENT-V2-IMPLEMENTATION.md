@@ -38,3 +38,9 @@
 ## 下一步边界
 
 所有阶段的具体缺口与未验证项已分别记录在 `docs/CLOTHO-00-IDENTITY.md` 至 `docs/CLOTHO-12-CUTOVER-V2.md`。真实平台、真实模型/账单、Windows 服务、生产数据迁移和旧入口退役仍需后续单独任务与明确验证；不要在未检查当前状态时直接删除旧路由或开启 HTTP 恢复/真实账号。
+
+## 运行时修补（2026-12-16）
+
+- `src/engine.js` 缺少 `createReplyOutcome` / `createSilentOutcome` 导入，导致 `Engine.generate` 在已有模型文本后抛出 `ReferenceError`，OneBot 消息正常入账但不回复；已补导入并新增 `Engine.generate` 回归测试。
+- `src/memory.js` 调用 `pendingInputs` 时未传必填 `scopeKey`，旧后台 `memory_extract` 持续报 `scopeKey 必须是非空字符串`；已改为先枚举 `pendingDays` 的 scope 再分批读取，并新增对应测试。
+- 定向验证：`test/stage4-generate.test.js` 11/11；`test/stage4-learning.test.js` 与 `test/background-learning.test.js` 合计 24/24，共 35/35 通过；未运行全量。修补已同步到当前 Windows 实例并重启；真实 QQ 回复仍需保持 NapCat 运行后再次发送消息确认。

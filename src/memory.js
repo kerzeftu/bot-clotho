@@ -765,10 +765,20 @@ export class MemoryManager {
       return { processed: 0, saved: 0 };
     }
     const effectiveReadGate = readGate ?? this.readGate;
-    const inputs = this.learning.pendingInputs({
-      pipeline: "memory",
-      limit: 10,
-    });
+    const scopes = new Set();
+    for (const row of this.learning.pendingDays({ pipeline: "memory" })) {
+      if (row?.scopeKey) scopes.add(row.scopeKey);
+    }
+    const inputs = [];
+    for (const scopeKey of scopes) {
+      if (inputs.length >= 10) break;
+      const batch = this.learning.pendingInputs({
+        pipeline: "memory",
+        scopeKey,
+        limit: 10 - inputs.length,
+      });
+      inputs.push(...batch);
+    }
     let processed = 0;
     let saved = 0;
     for (const input of inputs) {
