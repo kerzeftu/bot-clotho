@@ -46,6 +46,33 @@ export const BEHAVIOR_VALUES = Object.freeze([
   "high",
   "unspecified",
 ]);
+/**
+ * 可选表达偏好：只描述语感倾向，不承载权限、工具或运行时策略。
+ * adaptive 表示明确偏好“随情境调整”，unspecified 表示未声明。
+ */
+export const V2_EXPRESSION_FIELDS = Object.freeze([
+  "length",
+  "omission",
+  "punctuation",
+  "explanation",
+]);
+export const EXPRESSION_VALUES = Object.freeze({
+  length: Object.freeze(["short", "balanced", "long", "adaptive", "unspecified"]),
+  omission: Object.freeze(["avoid", "allowed", "adaptive", "unspecified"]),
+  punctuation: Object.freeze([
+    "minimal",
+    "natural",
+    "expressive",
+    "adaptive",
+    "unspecified",
+  ]),
+  explanation: Object.freeze([
+    "brief",
+    "thorough",
+    "adaptive",
+    "unspecified",
+  ]),
+});
 export const V2_LEGACY_FIELDS = Object.freeze([
   "preferences",
   "opinions",
@@ -60,6 +87,7 @@ export const V2_TOP_LEVEL_FIELDS = Object.freeze([
   "displayName",
   "sections",
   "behavior",
+  "expression",
   ...V2_LEGACY_FIELDS,
 ]);
 const V2_TOP_LEVEL_SET = new Set(V2_TOP_LEVEL_FIELDS);
@@ -77,6 +105,7 @@ export const DRAFT_FIELD_PATHS = Object.freeze([
   "firstContactTemplates",
   "goodnightTemplates",
   ...V2_BEHAVIOR_FIELDS.map((key) => `behavior.${key}`),
+  ...V2_EXPRESSION_FIELDS.map((key) => `expression.${key}`),
 ]);
 export const DRAFT_FIELD_PATH_SET = new Set(DRAFT_FIELD_PATHS);
 
@@ -451,6 +480,44 @@ export function validateV2PersonaPackage(
     behavior[key] = raw;
   }
 
+  let rawExpression = {};
+  if (value.expression !== undefined) {
+    if (!isPlainObject(value.expression)) {
+      return invalid(label, ".expression 必须是 JSON 对象");
+    }
+    rawExpression = value.expression;
+  }
+  const expressionUnknown = Object.keys(rawExpression).filter(
+    (key) => !V2_EXPRESSION_FIELDS.includes(key),
+  );
+  const expressionProhibited = expressionUnknown.filter((key) =>
+    isProhibitedFieldName(key),
+  );
+  if (expressionProhibited.length) {
+    return invalid(
+      label,
+      `.expression 包含禁止字段：${expressionProhibited.join(", ")}`,
+    );
+  }
+  if (expressionUnknown.length > 0) {
+    warnings.push(
+      `.expression 包含未识别字段（已忽略）：${expressionUnknown.join(", ")}`,
+    );
+  }
+  const expression = {};
+  for (const key of V2_EXPRESSION_FIELDS) {
+    const raw = Object.hasOwn(rawExpression, key)
+      ? rawExpression[key]
+      : "unspecified";
+    if (!EXPRESSION_VALUES[key].includes(raw)) {
+      return invalid(
+        label,
+        `.expression.${key} 必须是 ${EXPRESSION_VALUES[key].join("/")} 之一`,
+      );
+    }
+    expression[key] = raw;
+  }
+
   const legacyCandidate = { name: displayName, systemPrompt };
   for (const key of V2_LEGACY_FIELDS) {
     if (Object.hasOwn(value, key)) legacyCandidate[key] = value[key];
@@ -471,6 +538,7 @@ export function validateV2PersonaPackage(
     displayName,
     sections,
     behavior,
+    expression,
   };
   for (const key of V2_LEGACY_FIELDS) {
     if (Object.hasOwn(legacyChecked.value, key)) {
@@ -578,6 +646,17 @@ export function validateDraftValue(path, value) {
     }
     return { ok: true, value: value.trim() };
   }
+  if (path.startsWith("expression.")) {
+    const key = path.slice("expression.".length);
+    const allowed = EXPRESSION_VALUES[key] ?? [];
+    if (typeof value !== "string" || !allowed.includes(value.trim())) {
+      return {
+        ok: false,
+        error: `${path} 必须是 ${allowed.join("/")} 之一或 null`,
+      };
+    }
+    return { ok: true, value: value.trim() };
+  }
   return { ok: false, error: `未处理的字段：${path}` };
 }
 
@@ -598,6 +677,9 @@ const DEFAULT_AFFECTS = Object.freeze({
 export function defaultAffects(path) {
   if (path.startsWith("behavior.")) {
     return [`opportunityWeight.${path.slice("behavior.".length)}`];
+  }
+  if (path.startsWith("expression.")) {
+    return [`expressionPolicy.${path.slice("expression.".length)}`];
   }
   return [...(DEFAULT_AFFECTS[path] ?? [])];
 }
@@ -864,6 +946,16 @@ export function draftFieldsFromV2(original, normalized) {
       }
       return present(path, normalized.behavior[key]);
     }
+    if (path.startsWith("expression.")) {
+      const key = path.slice("expression.".length);
+      if (
+        !isPlainObject(original?.expression) ||
+        !Object.hasOwn(original.expression, key)
+      ) {
+        return missingField(path);
+      }
+      return present(path, normalized.expression[key]);
+    }
     return missingField(path);
   });
   return { ok: true, value: orderDraftFields(fields) };
@@ -875,7 +967,8 @@ export function detectPackageVersion(value) {
   if (
     Object.hasOwn(value, "schemaVersion") ||
     Object.hasOwn(value, "sections") ||
-    Object.hasOwn(value, "behavior")
+    Object.hasOwn(value, "behavior") ||
+    Object.hasOwn(value, "expression")
   ) {
     if (value.schemaVersion !== STUDIO_SCHEMA_VERSION) {
       return {
@@ -973,6 +1066,11 @@ export function compileDraftFields(fields, { packageId, revision }) {
     const value = effective(`behavior.${key}`);
     behavior[key] = value === null ? "unspecified" : value;
   }
+  const expression = {};
+  for (const key of V2_EXPRESSION_FIELDS) {
+    const value = effective(`expression.${key}`);
+    expression[key] = value === null ? "unspecified" : value;
+  }
   const pkg = {
     schemaVersion: STUDIO_SCHEMA_VERSION,
     packageId,
@@ -981,6 +1079,7 @@ export function compileDraftFields(fields, { packageId, revision }) {
     displayName: effective("displayName"),
     sections,
     behavior,
+    expression,
   };
   for (const key of V2_LEGACY_FIELDS) {
     const value = effective(key);
@@ -999,7 +1098,13 @@ export function effectiveFieldValue(field) {
   if (field && field.decision === "accepted" && field.value !== null) {
     return field.value;
   }
-  if (field && field.path.startsWith("behavior.")) return "unspecified";
+  if (
+    field &&
+    (field.path.startsWith("behavior.") ||
+      field.path.startsWith("expression."))
+  ) {
+    return "unspecified";
+  }
   return null;
 }
 

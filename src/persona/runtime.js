@@ -102,6 +102,7 @@ function normalizeStudioSnapshot(studioSnapshot) {
     language: studioSnapshot.language,
     sections: studioSnapshot.sections,
     behavior: studioSnapshot.behavior,
+    expression: studioSnapshot.expression,
     warnings: [],
   });
   return deepFreeze({

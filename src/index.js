@@ -870,10 +870,14 @@ export function createLegacyReplyFlow({
           ? async (segment, { first, last, unitId }) => {
               if (first && !firstSegmentCommitted) {
                 firstSegmentCommitted = true;
-                await commitFirst(segment.text, last, unitId ?? null);
+                await commitFirst(
+                  segment?.text ?? reply?.turn?.assistantText ?? null,
+                  last,
+                  unitId ?? null,
+                );
               } else {
                 await commitDelivered({
-                  assistantText: segment.text,
+                  assistantText: segment?.text ?? reply?.turn?.assistantText ?? null,
                   assistantUnitId: unitId ?? null,
                   userTexts: [],
                   final: last,

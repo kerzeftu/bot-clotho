@@ -130,6 +130,7 @@ async function runSegmentedFlow({
     {
       send: async (_event, reply) => {
         events.push({ type: "send", text: reply.text });
+        return { message_id: `test-${events.length}` };
       },
     },
     event(),
@@ -216,7 +217,7 @@ test("production batcher cancels the queue delay immediately and regenerates the
   assert.deepEqual(commits, [
     {
       replyText: "回复：原问题\n新问题",
-      assistantText: "回复：原问题\n新问题",
+      assistantText: null,
       userTexts: [],
       final: true,
     },
@@ -260,6 +261,7 @@ test("segmented sends commit only delivered segments and leave an unconfirmed fa
         if (reply.deliverySegment?.index === 1) {
           throw new Error("second segment failed");
         }
+        return { message_id: `segment-${reply.deliverySegment?.index ?? 0}` };
       },
     },
     event({ id: "passive-id", channel: "qq", scope: "private" }),
@@ -363,6 +365,7 @@ test("disabled reply delay disables segmentation and inter-segment waiting", asy
     {
       send: async (_event, value) => {
         sent.push(value.text);
+        return { message_id: "delay-off" };
       },
     },
     event({ id: "delay-off" }),
@@ -451,6 +454,7 @@ test("explicit first delay override leaves later segments on their own text dela
     {
       send: async (_event, reply) => {
         events.push({ type: "send", text: reply.text });
+        return { message_id: `test-${events.length}` };
       },
     },
     event(),

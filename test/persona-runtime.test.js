@@ -628,7 +628,7 @@ test("三处主动场景的 getPersona 调用携带受信 route/account 上下�
     path.resolve(import.meta.dirname, "../src/index.js"),
     "utf8",
   );
-  assert.equal((indexSource.match(/getPersona: resolveScenarioPersona/g) ?? []).length, 3);
+  assert.equal((indexSource.match(/getPersona: resolveScenarioPersona/g) ?? []).length, 5);
   assert.equal(indexSource.includes("getPersona: () =>"), false);
   assert.equal(indexSource.includes("loadPersonaSnapshot({"), false);
 });

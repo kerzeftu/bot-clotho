@@ -4,7 +4,10 @@ import {
   ConversationState,
   conversationStateKey,
 } from "./conversation-state.js";
-import { buildStyleFlags } from "./conversation-style.js";
+import {
+  buildStyleFlags,
+  composeExpressionStrategy,
+} from "./conversation-style.js";
 import { contextMaxChars } from "./chat/context.js";
 import {
   ContextBuilder,
@@ -415,6 +418,7 @@ export class Engine {
           draftText: text,
           signal,
           styleFlags,
+          expressionStrategy: request.expressionStrategy ?? null,
           scope: request.scope ?? null,
           fetchImpl: this.services.fetchImpl,
         });
@@ -615,7 +619,15 @@ export class Engine {
     );
   }
 
-  async _reviewReply({ event, config, draftText, signal, styleFlags, scope = null }) {
+  async _reviewReply({
+    event,
+    config,
+    draftText,
+    signal,
+    styleFlags,
+    expressionStrategy = null,
+    scope = null,
+  }) {
     return reviewDraft({
       reviewer: this.reviewChat,
       conversationState: this.conversationState,
@@ -624,6 +636,7 @@ export class Engine {
       draftText,
       signal,
       styleFlags,
+      expressionStrategy,
       scope,
       fetchImpl: this.services.fetchImpl,
     });
@@ -1715,7 +1728,58 @@ export class Engine {
     const minutesSinceSticker = Number.isFinite(lastStickerTime)
       ? Math.max(0, Math.floor((Date.now() - lastStickerTime) / 60_000))
       : null;
+    let visibleExpressionContext = null;
+    if (
+      this.conversationState &&
+      typeof this.conversationState.visibleContext === "function"
+    ) {
+      try {
+        visibleExpressionContext =
+          await this.conversationState.visibleContext(
+            event,
+            config,
+            access ?? null,
+          );
+      } catch {
+        visibleExpressionContext = null;
+      }
+    }
+    const currentConversation = (() => {
+      const contexts = Array.isArray(visibleExpressionContext?.contexts)
+        ? visibleExpressionContext.contexts
+        : [];
+      return (
+        contexts.find(
+          (item) =>
+            item?.conversationKey ===
+            visibleExpressionContext?.currentConversationKey,
+        ) ??
+        contexts[0] ??
+        null
+      );
+    })();
+    const expressionStrategyInput = {
+      persona,
+      tendencies: persona?.tendencies ?? null,
+      behavior: persona?.behavior ?? null,
+      emotion: currentConversation
+        ? {
+            emotion: currentConversation.emotion,
+            intensity: currentConversation.emotionIntensity,
+          }
+        : null,
+      userEmotion: currentConversation?.userEmotion ?? null,
+      relationship:
+        visibleExpressionContext?.profile?.relationship?.label ?? null,
+      conversationType: event.scope,
+      userText: event.text,
+      safety: support,
+    };
+    const promptExpressionStrategy = composeExpressionStrategy(
+      expressionStrategyInput,
+    );
     const dynamicSections = [
+      promptExpressionStrategy.text,
       ...(event.qzoneCommentResult
         ? [
             `本轮空间评论：${
@@ -2185,6 +2249,10 @@ export class Engine {
         stickerRepeatSurfaced: !stickerSent && pendingStickerRepeat,
         silenceAllowed,
       });
+      const expressionStrategy = composeExpressionStrategy({
+        ...expressionStrategyInput,
+        styleFlags,
+      });
       const stateReview = actionExecuted
         ? null
         : await this._reviewReply({
@@ -2193,6 +2261,7 @@ export class Engine {
             draftText,
             signal,
             styleFlags,
+            expressionStrategy,
             scope,
           });
       const reviewed = this._reviewedReply(
@@ -2269,6 +2338,7 @@ export class Engine {
         stickerOnly,
         ...pacing,
         styleFlags,
+        expressionStrategy,
         ...(actionSideEffect ? { actionExecuted: true } : {}),
         ...(reviewed.silent ? { suppressed: true, silent: true } : {}),
         contextRefs,
@@ -2342,6 +2412,10 @@ export class Engine {
         stickerSent ? false : previousStyle.sticker_repeat_surfaced === true,
       silenceAllowed: false,
     });
+    const expressionStrategy = composeExpressionStrategy({
+      ...expressionStrategyInput,
+      styleFlags,
+    });
     const pacing = this._pacingFor(event, {
       toolUsed: toolCalls > 0,
       webUsed,
@@ -2362,6 +2436,7 @@ export class Engine {
       stickerOnly,
       ...pacing,
       styleFlags,
+      expressionStrategy,
       ...(actionSideEffect ? { actionExecuted: true } : {}),
       contextRefs,
       turn: this._turnFor({

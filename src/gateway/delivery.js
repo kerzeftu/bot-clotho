@@ -11,6 +11,14 @@ import {
   UNIT_KINDS,
   buildExpressionPlan,
 } from "./expression-plan.js";
+import { normalizeExpressionStrategy } from "./expression-strategy.js";
+import {
+  ACTION_RESULT_PATTERN,
+  UNSAFE_SEGMENT_PATTERN,
+  naturalSentenceParts,
+  splitNaturalSentenceText,
+  visibleCharacterCount,
+} from "./natural-segments.js";
 import { resolveOperationIdentity } from "./operations.js";
 import {
   buildDeliveryResult,
@@ -19,6 +27,7 @@ import {
 } from "./result.js";
 
 export { classifySendFailure, receiptMessageId };
+export { visibleCharacterCount };
 
 function deliveryCancelledError(message = "消息已被更新的输入取消") {
   const error = new Error(message);
@@ -79,10 +88,6 @@ function deliveryCancellationSignal(signal) {
   };
 }
 
-export function visibleCharacterCount(text) {
-  return Array.from(String(text ?? "").replace(/\s+/gu, "")).length;
-}
-
 function hasSlowPacingHint(reply) {
   if (reply?.needsSlowPacing === true) return true;
   const hints = reply?.pacingHints;
@@ -127,32 +132,49 @@ export function calculateReplyDelay(reply, settings = {}, { random = Math.random
   return Math.max(0, Math.round(bounded));
 }
 
-const UNSAFE_SEGMENT_PATTERN =
-  /```|`[^`\n]+`|https?:\/\/|www\.|(?:^|\n)\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|\|.*\|)|\b(?:JSON|XML|YAML|HTML)\b/iu;
-const ACTION_RESULT_PATTERN =
-  /已(?:加入本次回复|发送|发布|点赞|收藏)|发送失败|发布结果不确定|结果不确定|操作已执行|QQ\s*空间|表情包已|图片已/iu;
+function resolveExpressionStrategy(reply, explicit) {
+  const candidate =
+    explicit !== undefined && explicit !== null ? explicit : reply?.expressionStrategy;
+  return normalizeExpressionStrategy(candidate);
+}
 
-function naturalSentenceParts(text) {
-  const value = String(text ?? "").trim();
-  if (!value) return [];
-  return (
-    value.match(
-      /[^。！？!?…]+[。！？!?…]+(?:[”’」』）)]*)|[^。！？!?…]+$/gu,
-    ) ?? []
-  )
-    .map((part) => part.trim())
-    .filter(Boolean);
+function strategyMaxSegments(strategy, maxSegments) {
+  return !strategy.present || strategy.segmentation === "unset"
+    ? maxSegments
+    : Math.min(maxSegments, strategy.maxSegments);
+}
+
+function strategyPauseBetween(strategy, signal) {
+  if (!strategy?.present) return null;
+  const pause = strategy?.pause;
+  if (!pause) return null;
+  const ms = Math.round((pause.minMs + pause.maxMs) / 2);
+  if (!(ms > 0)) return null;
+  return (_index, _unit, runSignal = signal) => defaultSleep(ms, runSignal ?? signal);
+}
+
+function planDeliveryStrategy(plan, reply, explicit) {
+  for (const candidate of [explicit, plan?.expression?.strategy, reply?.expressionStrategy]) {
+    if (candidate === undefined || candidate === null) continue;
+    const normalized = normalizeExpressionStrategy(candidate);
+    if (normalized.present) return normalized;
+  }
+  return normalizeExpressionStrategy(null);
 }
 
 export function canSegmentReply(reply, {
   event = null,
   settings = {},
   maxSegments = 2,
+  strategy = undefined,
 } = {}) {
   if (settings?.enabled === false || settings?.segments === false) return false;
   if (!["onebot", "qq"].includes(event?.channel)) return false;
   if (reply?.stickerOnly === true) return false;
   if ((reply?.faces ?? []).length > 0 || (reply?.images ?? []).length > 0) return false;
+  const expressionStrategy = resolveExpressionStrategy(reply, strategy);
+  if (expressionStrategy.present && expressionStrategy.segmentation === "none") return false;
+  const effectiveMaxSegments = strategyMaxSegments(expressionStrategy, maxSegments);
   const text = String(reply?.text ?? "").trim();
   const totalCharacters = visibleCharacterCount(text);
   if (totalCharacters < 12 || totalCharacters > 180) return false;
@@ -166,7 +188,7 @@ export function canSegmentReply(reply, {
   }
   const parts = naturalSentenceParts(text);
   return (
-    maxSegments >= 2 &&
+    effectiveMaxSegments >= 2 &&
     parts.length >= 2 &&
     parts.every((part) => {
       const characters = visibleCharacterCount(part);
@@ -195,9 +217,28 @@ export function planReplySegments(reply, {
   settings = {},
   random = Math.random,
   maxSegments = 2,
+  strategy = undefined,
 } = {}) {
-  if (!canSegmentReply(reply, { event, settings, maxSegments })) {
-    return [{ index: 0, total: 1, text: String(reply?.text ?? "") }];
+  const single = [{ index: 0, total: 1, text: String(reply?.text ?? "") }];
+  const expressionStrategy = resolveExpressionStrategy(reply, strategy);
+  const effectiveMaxSegments = strategyMaxSegments(expressionStrategy, maxSegments);
+  if (
+    !canSegmentReply(reply, {
+      event,
+      settings,
+      maxSegments: effectiveMaxSegments,
+      strategy: expressionStrategy,
+    })
+  ) {
+    return single;
+  }
+  if (expressionStrategy.present && expressionStrategy.segmentation === "natural") {
+    // 策略明确允许自然分段时不再随机；只按既有安全边界原样切片。
+    const pieces = splitNaturalSentenceText(reply.text, {
+      maxSegments: effectiveMaxSegments,
+    });
+    if (pieces.length < 2) return single;
+    return pieces.map((text, index) => ({ index, total: pieces.length, text }));
   }
   const configuredProbability = Number(settings?.probability);
   const probability =
@@ -207,11 +248,11 @@ export function planReplySegments(reply, {
         ? 0.5
         : 0.35;
   if (random() >= probability) {
-    return [{ index: 0, total: 1, text: String(reply?.text ?? "") }];
+    return single;
   }
   const split = bestSentenceSplit(naturalSentenceParts(reply.text));
   if (!split) {
-    return [{ index: 0, total: 1, text: String(reply?.text ?? "") }];
+    return single;
   }
   return split.map((text, index) => ({ index, total: 2, text }));
 }
@@ -233,10 +274,14 @@ export function segmentReply(reply, segment) {
 
 export function calculateSegmentGap(
   reply,
-  { random = Math.random, minMs = 180, maxMs = 900 } = {},
+  { random = Math.random, minMs = undefined, maxMs = undefined, strategy = undefined } = {},
 ) {
-  const low = Math.max(0, Math.min(minMs, maxMs));
-  const high = Math.max(low, maxMs);
+  const expressionStrategy = resolveExpressionStrategy(reply, strategy);
+  const pause = expressionStrategy.pause;
+  const lowBound = Number.isFinite(minMs) ? minMs : (pause?.minMs ?? 180);
+  const highBound = Number.isFinite(maxMs) ? maxMs : (pause?.maxMs ?? 900);
+  const low = Math.max(0, Math.min(lowBound, highBound));
+  const high = Math.max(low, highBound);
   const jitter = low + Math.max(0, random()) * (high - low);
   return Math.min(1_200, Math.round(jitter * (hasSlowPacingHint(reply) ? 1.25 : 1)));
 }
@@ -1048,6 +1093,7 @@ export async function deliverPlannedReply({
   isAllowed = () => true,
   verifyAllowed = null,
   pauseBetween = null,
+  strategy = undefined,
   beforeFirstSend = null,
   afterSegmentSent = null,
   onStatus = null,
@@ -1072,7 +1118,7 @@ export async function deliverPlannedReply({
     verifyAllowed,
     pauseBetween: pauseBetween
       ? (index, unit) => pauseBetween(unit.segment.index, reply)
-      : null,
+      : strategyPauseBetween(resolveExpressionStrategy(reply, strategy), signal),
     beforeFirstSend,
     afterUnitSent: afterSegmentSent
       ? (unit, info) => afterSegmentSent(unit.segment, info)
@@ -1110,6 +1156,7 @@ export async function deliverExpressionPlan({
   isAllowed = () => true,
   verifyAllowed = null,
   pauseBetween = null,
+  strategy = undefined,
   beforeFirstSend = null,
   afterUnitSent = null,
   onStatus = null,
@@ -1170,7 +1217,9 @@ export async function deliverExpressionPlan({
       ),
     isAllowed,
     verifyAllowed,
-    pauseBetween,
+    pauseBetween: pauseBetween
+      ? (index, unit) => pauseBetween(index, unit)
+      : strategyPauseBetween(planDeliveryStrategy(plan, reply, strategy), signal),
     beforeFirstSend,
     afterUnitSent,
     onStatus,
@@ -1238,6 +1287,7 @@ export function buildCompatExpressionPlan({
   inputVersion = null,
   maxUnits = 4,
   now = Date.now(),
+  strategy = undefined,
 } = {}) {
   return buildExpressionPlan({
     text: String(reply?.text ?? ""),
@@ -1252,5 +1302,6 @@ export function buildCompatExpressionPlan({
     maxUnits,
     inputVersion,
     now,
+    strategy: strategy ?? reply?.expressionStrategy ?? null,
   });
 }

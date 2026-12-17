@@ -155,6 +155,7 @@ export class PersonaSnapshotService {
       displayName: pkg.displayName,
       sections: pkg.sections,
       behavior: pkg.behavior,
+      expression: pkg.expression,
       systemPrompt: legacy.systemPrompt,
       preferences: legacy.preferences,
       opinions: legacy.opinions,

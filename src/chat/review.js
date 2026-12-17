@@ -25,6 +25,7 @@ export async function reviewDraft({
   draftText,
   signal = null,
   styleFlags = null,
+  expressionStrategy = null,
   scope = null,
   fetchImpl = null,
 }) {
@@ -48,10 +49,17 @@ export async function reviewDraft({
     config.conversationState.judgeModel.trim()
       ? config.conversationState.judgeModel.trim()
       : config.ai.model;
+  const strategyText =
+    typeof expressionStrategy === "string"
+      ? expressionStrategy
+      : typeof expressionStrategy?.text === "string"
+        ? expressionStrategy.text
+        : "";
   const payload = {
     current_user: String(event.text ?? "").slice(0, 2000),
     draft_reply: draftText,
     style_flags: styleFlags,
+    ...(strategyText ? { expression_strategy: strategyText.slice(0, 4000) } : {}),
   };
   const messages = [
     { role: "system", content: CONVERSATION_REVIEW_CONTRACT },

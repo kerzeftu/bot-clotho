@@ -29,6 +29,13 @@
 | HM-14 | 打字节奏与偶尔分条 | `src/gateway/delivery.js` `planReplySegments`（兼容导入经 `src/compat/delivery.js`）只对 QQ/OneBot 长纯文本按概率拆最多两段；`src/index.js` `createReplyFlow` 发送前锁轮、成功段后提交，后续每段按该段实际可见字数、共享抖动和上限计算延迟；代码/URL/动作/媒体不分段；回访强制单段。 | `test/delivery.test.js`: `reply planning creates at most two natural sentences...`、`cancelled queued work returns immediately without letting later work bypass the active head...`；`test/reply-flow.test.js`: `each segment waits by its own text with shared jitter, cap, and slow pacing`、`segmented sends keep the first delivered segment...`、`disabled reply delay disables segmentation...`；`test/message-batcher.test.js` 的 ACK/补丁顺序测试。 | 分段是概率行为且最多两段；首段发出后不可撤回，后续失败只保留已成功段。 |
 | HM-15 | AI 机械习惯判断 | `src/conversation-style.js` `buildStyleFlags` 本地计算连续问句、重复开头、草稿相似度、表情重复；`src/engine.js` `_reviewReply` 只把 `style_flags` 和当前文本/草稿发给独立审校 AI；`src/conversation-state.js` 持久化数字/布尔统计，不存历史原文。 | `test/conversation-state.test.js`: `cross-turn style metrics persist only aggregate numbers and booleans`；`test/core.test.js`: `review updates state only in commitTurn...` 校验载荷键；`test/message-batcher.test.js`: `bounded in-memory burst habit...`。 | 审校 AI 可能误判或改得不自然；统计能提示常见重复，但不能保证识别所有语义习惯。 |
 
+## 本轮人格差异化表达（20261217-humanlike-expression-v3）
+
+- 人格包 v2 可选 `expression.length/omission/punctuation/explanation` 字段，经过 studio 校验、草稿/审核/发布快照、loader/runtime 回合冻结；缺失时保持旧包行为。
+- 回合策略由 `src/conversation-style.js` 纯计算合成：人格字段优先，其次行为倾向，再结合情绪、关系、群聊与消息形态；安全上下文只收紧表达，不改变权限或受众。
+- gateway 仅消费投递形态：策略可选择自然分段与停顿；只沿已有句末标点精确切片，不改写正文，受 `maxUnits` 和既有 unknown/取消/真实 sent 契约约束。
+- 这些能力只提供静态/定向测试证据；不能保证真实模型每次都达到主观自然度，也未替代真实 QQ、模型供应商或账单联调。
+
 ## 验证命令
 
 ```bash

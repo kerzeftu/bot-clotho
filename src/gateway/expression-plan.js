@@ -11,6 +11,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { formatText } from "../chat/format-text.js";
 import { routeKey } from "../core/keys.js";
+import { normalizeExpressionStrategy } from "./expression-strategy.js";
+import { splitNaturalSentenceText } from "./natural-segments.js";
 import { applyTypo, TYPO_MAX_PROBABILITY } from "./typo.js";
 
 export const EXPRESSION_PLAN_VERSION = 1;
@@ -487,6 +489,7 @@ function normalizeTypoOption(typo) {
  * @param {number} [input.maxUnits]
  * @param {number} [input.now]
  * @param {number} [input.ttlMs]
+ * @param {object|null} [input.strategy] 宿主表达策略快照；仅影响分段形态与停顿
  * @returns {Readonly<object>}
  */
 export function buildExpressionPlan({
@@ -505,6 +508,7 @@ export function buildExpressionPlan({
   inputVersion = null,
   verbatimText = false,
   typo = null,
+  strategy = null,
 } = {}) {
   if (typeof text !== "string") {
     throw new ExpressionPlanError("INVALID_TEXT", "表达计划需要字符串正文");
@@ -537,6 +541,7 @@ export function buildExpressionPlan({
     }
   }
 
+  const expressionStrategy = normalizeExpressionStrategy(strategy);
   const warnings = [];
   const envelope = parseExpressionEnvelope(text);
   if (envelope.status === "invalid") {
@@ -555,6 +560,35 @@ export function buildExpressionPlan({
     units.push({ kind: "face", payload: { faceId }, provenance: "tool" });
   }
   units.push(...collectMedia({ media, images }, access, warnings));
+  // 表达策略只改变文本单元的“分段形态”：按已有句末标点原样切片，
+  // 不改写正文、标点或资源；分段数量必须留在剩余 maxUnits 预算内。
+  let strategySegmented = false;
+  if (expressionStrategy.present && expressionStrategy.segmentation === "natural" && !verbatimText) {
+    let remainingUnits = maxUnits - units.length;
+    if (remainingUnits > 0) {
+      const segmentedUnits = [];
+      for (const unit of units) {
+        if (unit.kind !== "text" || remainingUnits <= 0) {
+          segmentedUnits.push(unit);
+          continue;
+        }
+        const pieces = splitNaturalSentenceText(unit.payload.text, {
+          maxSegments: Math.min(expressionStrategy.maxSegments, remainingUnits + 1),
+        });
+        if (pieces.length <= 1) {
+          segmentedUnits.push(unit);
+          continue;
+        }
+        remainingUnits -= pieces.length - 1;
+        strategySegmented = true;
+        for (const piece of pieces) {
+          segmentedUnits.push({ ...unit, payload: { text: piece } });
+        }
+      }
+      units = segmentedUnits;
+      if (strategySegmented) warnings.push("segmented_by_strategy");
+    }
+  }
   enforceMaxUnits(units, maxUnits, warnings);
   const typoOption = normalizeTypoOption(typo);
   let typoCorrection = null;
@@ -660,6 +694,14 @@ export function buildExpressionPlan({
     maxUnits,
     units: planUnits,
     typo: typoInfo,
+    ...(expressionStrategy.present
+      ? {
+          expression: {
+            strategy: expressionStrategy,
+            segmented: strategySegmented,
+          },
+        }
+      : {}),
     legacy: {
       text: legacyText,
       faces: legacyFaces,

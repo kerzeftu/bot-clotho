@@ -82,9 +82,11 @@ function freezeSnapshot(snapshot) {
       Object.freeze(studio.sections);
     }
     if (studio.behavior) Object.freeze(studio.behavior);
+    if (studio.expression) Object.freeze(studio.expression);
     if (Array.isArray(studio.warnings)) Object.freeze(studio.warnings);
     Object.freeze(studio);
   }
+  if (snapshot.expression) Object.freeze(snapshot.expression);
   return Object.freeze(snapshot);
 }
 
@@ -397,7 +399,8 @@ async function readPackage({
     isPlainObject(parsed) &&
     (Object.hasOwn(parsed, "schemaVersion") ||
       Object.hasOwn(parsed, "sections") ||
-      Object.hasOwn(parsed, "behavior"))
+      Object.hasOwn(parsed, "behavior") ||
+      Object.hasOwn(parsed, "expression"))
   ) {
     // v2 人格包由 studio/package-format.js 统一校验；动态导入避免与
     // package-format.js 对 loader 常量的依赖形成初始化环。
@@ -419,6 +422,7 @@ async function readPackage({
         language: pkg.language,
         sections: pkg.sections,
         behavior: pkg.behavior,
+        expression: pkg.expression,
         warnings: valid.warnings ?? [],
       };
     }
@@ -509,6 +513,9 @@ export async function loadPersonaSnapshot({
     warning: null,
     fallback: false,
     studio: loaded.value.studio ?? null,
+    ...(loaded.value.studio
+      ? { expression: loaded.value.studio.expression }
+      : {}),
   });
   return applyOverrides(base, overrides, overrideError, warn);
 }
