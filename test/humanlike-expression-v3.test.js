@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 
 import { composeExpressionStrategy } from "../src/conversation-style.js";
+import { STYLE_CONTRACT } from "../src/style.js";
 import { validateV2PersonaPackage } from "../src/persona/studio/package-format.js";
 import { buildExpressionPlan } from "../src/gateway/expression-plan.js";
 import { normalizeExpressionStrategy } from "../src/gateway/expression-strategy.js";
@@ -21,6 +23,50 @@ test("v2 expression fields validate while legacy-shaped packages remain optional
   const result = validateV2PersonaPackage(basePackage);
   assert.equal(result.ok, true);
   assert.deepEqual(result.value.expression, basePackage.expression);
+});
+
+test("Xi v2 package uses adaptive casual punctuation and examples without full stops", () => {
+  const pkg = JSON.parse(
+    fs.readFileSync(new URL("../personas/packages/xi-v2.json", import.meta.url), "utf8"),
+  );
+  const result = validateV2PersonaPackage(pkg);
+  assert.equal(result.ok, true);
+  assert.equal(result.value.expression.punctuation, "adaptive");
+  assert.match(result.value.sections.voice, /句末标点按语气取舍/);
+  assert.ok(result.value.sections.examples.every((item) => !item.includes("。")));
+});
+
+test("expression strategy makes terminal punctuation a casual default and adapts to emotion", () => {
+  const natural = composeExpressionStrategy({
+    persona: { ...basePackage, expression: { ...basePackage.expression, punctuation: "natural" } },
+  });
+  assert.equal(natural.directives.punctuationTone, "natural");
+  assert.match(natural.text, /不必每句都用句号收尾/);
+
+  const adaptive = {
+    ...basePackage,
+    expression: { ...basePackage.expression, punctuation: "adaptive" },
+  };
+  const playful = composeExpressionStrategy({
+    persona: adaptive,
+    emotion: { emotion: "playful", intensity: 0.8 },
+  });
+  assert.equal(playful.directives.punctuationTone, "expressive");
+  assert.match(playful.text, /可省去不必要的句末句号/);
+
+  const tired = composeExpressionStrategy({
+    persona: adaptive,
+    emotion: { emotion: "tired", intensity: 0.8 },
+  });
+  assert.equal(tired.directives.punctuationTone, "minimal");
+  assert.match(tired.text, /可省去不必要的句末标点/);
+});
+
+test("global style contract yields punctuation and expression details to the persona", () => {
+  assert.match(STYLE_CONTRACT, /可被人格语言习惯与本回合表达策略细化/);
+  assert.doesNotMatch(STYLE_CONTRACT, /优先级最高/);
+  assert.match(STYLE_CONTRACT, /不必每句都补句号/);
+  assert.doesNotMatch(STYLE_CONTRACT, /在嘛 -> 在。/);
 });
 
 test("strategy prioritizes persona expression and tightens under safety context", () => {

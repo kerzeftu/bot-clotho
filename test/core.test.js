@@ -3020,7 +3020,7 @@ test("engine queues automatic memory extraction after a successful reply", async
   assert.equal(await engine.flushMemory(), true);
 });
 
-test("engine appends the short-reply style contract after other prompt sections", async (t) => {
+test("engine appends the persona-adjustable style contract after other prompt sections", async (t) => {
   const { store } = await setupStore(t);
   let prompt = "";
   const engine = new Engine({
@@ -3034,11 +3034,12 @@ test("engine appends the short-reply style contract after other prompt sections"
     },
   });
   await engine.handle(event({ id: "style", text: "在嘛" }));
-  const styleAt = prompt.indexOf("【聊天方式，优先级最高】");
+  const styleAt = prompt.indexOf("【聊天方式（默认倾向；");
   const toolAt = prompt.indexOf("只能使用已提供的工具");
   assert.ok(styleAt > toolAt);
   assert.match(prompt, /通常一句、5–24 个汉字/);
-  assert.match(prompt, /不要模仿它们的长度和语气/);
+  assert.match(prompt, /不必每句都补句号/);
+  assert.match(prompt, /不要机械照搬它们的长度和语气/);
 });
 
 test("engine skips automatic extraction when memory is disabled or already saved by tool", async (t) => {

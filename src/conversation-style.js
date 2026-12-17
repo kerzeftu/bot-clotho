@@ -527,9 +527,9 @@ export function composeExpressionStrategy(input = {}) {
     multiple: "可按语义分成多个短段，保持停顿自然",
   }[directives.segmentation];
   const punctuationText = {
-    minimal: "标点克制，少用感叹、语气词与符号",
-    natural: "标点自然，不刻意加戏",
-    expressive: "标点可更有起伏，适度感叹或语气词",
+    minimal: "标点克制，可省去不必要的句末标点，少用感叹、语气词与符号",
+    natural: "标点自然、服务于语气；句末标点按需要取舍，不必每句都用句号收尾",
+    expressive: "标点随情绪起伏，可省去不必要的句末句号，适度使用问号、感叹号、省略号或语气词",
   }[directives.punctuationTone];
   const text = [
     "【本回合表达策略（纯规则合成，只调节表达倾向）】",
@@ -540,7 +540,7 @@ export function composeExpressionStrategy(input = {}) {
     `- 优先完整解释：${directives.preferCompleteExplanation ? "需要解释时优先完整说明因果与条件" : "解释从简，先给结论或直接回应"}`,
     `- 分段倾向：${segmentationText}`,
     ...(hints.length ? [`- 注意：${hints.join("；")}`] : []),
-    "以上仅调节表达方式，不改变事实、数字、条件、安全、权限、受众、工具与投递；与这些约束冲突时以约束为准。",
+    "以上仅调节表达方式，不改变事实、数字、条件、安全、权限、受众、工具与投递；人格的具体语言设定可在此基础上细化，但与安全、事实等约束冲突时以约束为准。",
   ].join("\n");
 
   return {
