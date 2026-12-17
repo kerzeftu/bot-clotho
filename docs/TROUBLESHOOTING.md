@@ -186,8 +186,9 @@ Client network socket disconnected before secure TLS connection was established
 - 只有 `chat.qualityMode=review` 才调用审校；默认 `cost` 下不审校，也不会在送达后另起记忆判断。
 - 审校只为非工具最终草稿调用一次；工具、联网和外发回合会跳过，这是为了不改写动作结果。
 - AI Key/Base URL、`conversationState.judgeModel` 和 `judgeTimeoutMs` 会决定是否成功；失败时使用原稿且不更新状态。
-- 审校没有历史原文，只收到连续问句、重复开头、相似度、表情重复等聚合标记；这些标记能提示常见重复习惯，但审校模型仍可能判断失误。
-- 关闭 `reviewEnabled` 只用于排障；关闭后不再更新短期话题/事项/偏好和全局情绪。切回 `cost` 有同样效果，但默认成本更低。
+- 审校没有历史原文，只收到当前用户、草稿、人格表达快照和连续问句/重复开头/相似度/表情重复等聚合标记；这些标记能提示常见重复习惯，但审校模型仍可能判断失误。
+- 审校的表达指导只能决定是否保留语义单元、自然停顿或安全回退，不能凭空补事实、统一删除句号或把所有人格改成短句。非法/不确定指导会回退原稿或单条投递。
+- 关闭 `reviewEnabled` 只用于排障；关闭后不再更新短期话题/事项/偏好和全局情绪，也不会生成审校驱动的表达指导。切回 `cost` 有同样效果，但默认成本更低。
 
 ## 全局情绪看起来串会话
 
@@ -341,9 +342,10 @@ Client network socket disconnected before secure TLS connection was established
 
 ## 分段消息顺序异常或只收到第一段
 
-- 分段只对 QQ/OneBot 长纯文本生效，最多两段；代码、URL、列表/表格、图片/表情、动作结果和回访不分段。
+- 当前投递优先使用 v2 人格/审校提供的可信语义单元；缺失时才使用安全自然边界。旧兼容路径最多两段，v2 表达计划受全局 `maxUnits` 限制。代码、URL、列表/表格、图片/表情、动作结果、权限说明和回访不分段。
+- 分段不是必然行为：人格、情绪、关系、场景和审校指导共同决定；严谨人格或高事实密度内容可保持单条，无法安全判断时回退单条。它不会自动删除句号或改写转折。
 - 后续消息到来会取消尚未开始的 delay 或段间停顿，但已调用 adapter 的首段无法撤回。
-- 第二段发送失败时系统保留首段并停止剩余发送，不会重试失败段；查看 `test/reply-flow.test.js` 与 `test/delivery.test.js`。
+- 第二段发送失败时系统保留首段并停止剩余发送，不会重试失败段；查看 `test/reply-flow.test.js`、`test/delivery.test.js` 与 `test/humanlike-expression-v3.test.js`。
 - 打开配置检查 `replyDelay.enabled`；关闭时整组分段逻辑也关闭。`replyPacing` 只接受文件配置。
 
 ## 空间评论不触发或失败
@@ -384,10 +386,11 @@ Client network socket disconnected before secure TLS connection was established
 
 ## 回复太长、太像小作文
 
-- 检查 `src/engine.js` 的 `STYLE_CONTRACT` 是否还在系统提示词最后。
-- 基础人格在 `ai.systemPrompt`，不要在里面重新加入“详细解释”“多表达”之类要求。
+- 确认当前是否真的启用了目标人格包：汐 v2 需要把 `persona.package` 设为 `packages/xi-v2.json`；只修改 `personas/packages/xi-v2.json` 不会自动替换默认回退。
+- 检查 `src/engine.js` 的 `STYLE_CONTRACT` 是否还在系统提示词最后，以及当前人格快照是否带有 `expression` 倾向。
+- 基础人格在 `ai.systemPrompt`，不要在里面重新加入“详细解释”“多表达”之类要求；严谨人格可保留完整解释，随性人格也只是获得留白和语义分段倾向，不保证每轮都短或多条。
 - 直接注入的历史条数由 `ai.historyMessages` 控制，默认 30；0 表示注入当前保留的全部历史。如果最近历史里全是旧的长回复，模型会模仿，可以调低条数或清理该会话短期历史（保留长期记忆）。
-- 风格约束不截断回复，只通过提示词要求；模型偶发不遵守时，优先加强 `STYLE_CONTRACT` 或清理旧历史，不要直接加硬截断。
+- 风格约束和 gateway 表达策略不做字符串硬截断，也不会统一删除句号；模型偶发不遵守时，优先检查人格包是否生效、审校模式是否符合预期或清理旧历史，不要直接加硬截断。
 
 ## 长期记忆没有自动保存
 

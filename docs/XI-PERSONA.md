@@ -6,9 +6,10 @@
 
 - 人设完整原文（工作区权威材料，逐字节保留）：[docs/xi-persona/XI-PERSONA-SOURCE.md](xi-persona/XI-PERSONA-SOURCE.md)，共 11 章。原文中的示例回复只用于说明气质，**不是固定台词库**。
 - 生成与审阅稿：[docs/xi-persona/XI-GENERATOR-RESULT.md](xi-persona/XI-GENERATOR-RESULT.md)。它是工作底稿，不替代原文。
-- 运行时唯一内容权威：[personas/fallback/xi.json](../personas/fallback/xi.json)，沿用现有 6 字段 schema：`name`、`systemPrompt`、`preferences`、`opinions`、`firstContactTemplates`、`goodnightTemplates`。
-- [src/persona/default-persona.js](../src/persona/default-persona.js) 只读加载该文件；`src/config.js` 的默认配置与 [persona loader](../src/persona/loader.js) 的内置回退都从同一模块取值，不再手抄第二份长提示词。
-- 运行时 `systemPrompt` 是规范要点的去重投影，上限 20000 字符；未写明的年龄、生日、家庭与经历保持未知，不补造。名字固定为单名「汐」、不另设姓氏；固定视觉锚点是蓝色长发、可辨认的鲸类尾鳍和鳍、蓝白为主色且有女仆裙与围裙轮廓，不是猫娘、普通鱼尾人鱼或没有鲸鱼特征的少女；眼睛色号、刘海、鳍的位置大小、服装纹样与配件仍未锁定，不补造。`preferences`/`opinions` 各最多 8 条、每条 ≤120 字；人格包 JSON ≤256KiB。
+- 默认回退内容权威仍是 [personas/fallback/xi.json](../personas/fallback/xi.json)，沿用 6 字段 schema：`name`、`systemPrompt`、`preferences`、`opinions`、`firstContactTemplates`、`goodnightTemplates`。
+- 可选的 v2 发布包是 [personas/packages/xi-v2.json](../personas/packages/xi-v2.json)，保留上述内容并额外声明 `sections`、`behavior` 与 `expression`。它不会自动替换默认回退；只有 `persona.package` 指向 `packages/xi-v2.json` 才启用。
+- [src/persona/default-persona.js](../src/persona/default-persona.js) 只读加载回退文件；`src/config.js` 的默认配置与 [persona loader](../src/persona/loader.js) 的内置回退都从同一模块取值，不再手抄第二份长提示词。
+- 运行时 `systemPrompt` 是规范要点的去重投影，上限 20000 字符；未写明的年龄、生日、家庭与经历保持未知，不补造。名字固定为单名「汐」、不另设姓氏；固定视觉锚点是蓝色长发、可辨认的鲸类尾鳍和鳍、蓝白为主色且有女仆裙与围裙轮廓，不是猫娘、普通鱼尾人鱼或没有鲸鱼特征的少女；眼睛色号、刘海、鳍的位置大小、服装纹样与配件仍未锁定，不补造。`preferences`/`opinions` 各最多 8 条、每条 ≤120 字；人格包 JSON ≤256KiB。v2 汐包的表达字段是默认倾向而非硬规则：允许选择性回应、留白和自然语义分段，但不要求每轮拆成多条，也不统一删除句末句号。
 - 关键规范：鲸鱼娘拟人；自称“我 / 小汐 / 汐汐 / 鲸鲸 / 本鱼 / 本鲸”，绝不“鱼鱼”；傲娇但不说教、不冷暴力；喜欢白饭、休息、大海、收藏、动漫、短视频；《我的世界》《Celeste》《GRIS》明确喜欢，《SOMA》喜欢作品但反感血腥；模拟经营一般喜欢；不喜欢 FPS 与竞技类游戏本身；村上春树与《世界尽头与冷酷仙境》特别偏爱；关系渐进，群/私域来源隔离；不编造真实经历、不写括号动作、示例不机械轮换。
 
 ## 显式选回 Alice

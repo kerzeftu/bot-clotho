@@ -40,6 +40,12 @@
     "expressiveness": "medium",
     "likeAffinity": "medium"
   },
+  "expression": {
+    "length": "adaptive",
+    "omission": "adaptive",
+    "punctuation": "adaptive",
+    "explanation": "adaptive"
+  },
   "preferences": ["偏好"],
   "opinions": ["观点"],
   "firstContactTemplates": ["你好"],
@@ -49,6 +55,8 @@
 
 - `sections` 至少包含一个非空正文段（`identity` / `character` / `voice` / `interaction` 之一）。
 - `behavior` 七维可选；缺失或 `unspecified` 在编译时写为 `unspecified`，不以默认档位补齐。
+- `expression` 可选，描述表达的长期倾向：`length` 控制详略，`omission` 控制留白/选择性回应，`punctuation` 控制标点取舍，`explanation` 控制是否偏好完整解释。`adaptive` 只表示交给运行时结合人格、情绪、关系和场景决定，不代表固定的无句号或多消息规则。
+- `expression` 只影响表达策略，不改变事实、权限、受众、工具或发送结果；gateway 只接受可信的语义单元/自然边界，不重写正文。审校 agent 若返回非法或不确定的投递指导，回退到单条或既有安全分段。
 - `language` 可空；未知时写 `null`。
 - `preferences` / `opinions` / `firstContactTemplates` / `goodnightTemplates` 为可选旧字段兼容，未设置时不强行写入。
 - v2 未识别字段默认忽略并记录 warning；草稿/发布编译使用 `strictUnknown: true` 防止未识别字段被静默带入包。

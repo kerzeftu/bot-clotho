@@ -39,7 +39,7 @@ npm run setup
 - **添加实例**：在「连接 → 连接配置」（`#/connections/config`）选 NapCat、LuckyLilliaBot 或 Lagrange.OneBot，填后端的正向 WebSocket 地址、相应令牌和预期账号。新草稿默认关闭；经统一核对并保存配置后，回到「连接」（`#/connections`）选择实例并显式执行启动/停止/切换，确认实际就绪（`switch` 严格使用已保存配置中的期望账号，不读取未保存草稿）。后两种仅实现 OneBot 11 基础路径，后端版本、首装和 QQ 实机兼容未核验，不照搬 NapCat 扩展说明。
 - **切换与模式变更**：模式保存后若提示待重启，安排维护窗口手动重启；不将旧模式继续当可用目标。同账号不能由两个实例同时持有；手动切换只支持当前有唯一活动持有者的情形，不自动故障转移。旧目标的结果若为 `unknown`，保留记录，不借新实例补发。空间只在适用的 NapCat 实例上启用；多实例时明确选定空间目标。
 - **升级默认人格**：汐为默认，Alice 可显式选择 `fallback/alice.json`。只对严格命中的旧默认配置按新默认加载，不能确认的旧配置不靠猜测，显式包/覆盖保留。加载和持久化是两回事：升级后正常重启才加载，下次版本化保存才写入；聊天历史、记忆和关系仍按既有账号上下文沿用，两个人格并未隔离。详见[默认人格指南](XI-PERSONA.md)。
-- **人格化表达策略**：v2 人格包的 `expression` 只描述长度、遗漏、标点与解释倾向，继续经过 studio 的校验、审核、发布快照和 loader/runtime 回合冻结；manager 仍只能覆盖允许的行为倾向。Engine 以纯计算合成策略，gateway 可据此做自然分段/停顿，但只切已有句末边界、不改正文，且保留 `maxUnits`、unknown、取消、真实 sent 与安全边界。旧 6 字段人格包缺失该字段时沿用旧行为。测试与静态检查仅证明代码契约，不证明真实模型主观自然度。
+- **人格化表达策略**：v2 人格包的 `expression` 描述长度、留白、标点、解释完整度和消息单元倾向，继续经过 studio 校验、审核、发布快照和 loader/runtime 回合冻结；manager 仍只能覆盖允许的行为倾向。Engine 以纯计算合成策略，审校 agent（仅在 `chat.qualityMode=review` 时调用）可提供结构化表达指导，gateway 再按可信语义单元或安全自然边界投递。它不会统一删句号、改写正文或强制所有人格多条发送；代码、链接、列表、工具结果、权限说明和高事实密度内容优先保持完整。旧 6 字段人格包缺失该字段时沿用旧行为。测试与静态检查仅证明代码契约，不证明真实模型主观自然度。
 
 ## 当前指南：Clotho Development v1.0 模块
 
@@ -374,7 +374,7 @@ releases/                    历史发布包
 | `persona.name` | `汐` | 未选包时的人格名；选中包后由包的 `name` 提供。 |
 | `persona.preferences` | 默认数组 | 未选包时默认人格（汐）自己的稳定喜好，最多 8 条、每条 1..120 字，写入静态 system；选中包后不合并。 |
 | `persona.opinions` | 默认数组 | 未选包时默认人格（汐）自己的稳定观点，最多 8 条、每条 1..120 字，写入静态 system；选中包后不合并。 |
-| `persona.package` | 空 | `personas/` 内的相对 `.json` 人格包；设置后由包提供稳定人格，旧 `ai.systemPrompt`/`persona.preferences/opinions` 不再合并进包。默认为空；显式选回 Alice 用 `fallback/alice.json`。 |
+| `persona.package` | 空 | `personas/` 内的相对 `.json` 人格包；设置后由包提供稳定人格，旧 `ai.systemPrompt`/`persona.preferences/opinions` 不再合并进包。默认为空；可选汐 v2 包使用 `packages/xi-v2.json`，显式选回 Alice 使用 `fallback/alice.json`。 |
 | `persona.overrides` | `{}` | 受校验的覆盖，仅允许 `name`、`systemPrompt`、`preferences`、`opinions`；叠加在内置或包之上。 |
 | `identityLinks` | `{}` | 可信身份到共享记忆和安全跨场景画像的映射；消息历史仍按会话隔离。 |
 | `demo` | `true` | 演示模式；不会调用 AI、外发、自动收藏、收尾判断、主动回访、定时空间或空间评论。 |
@@ -606,12 +606,12 @@ npm run check
 
 - 默认 `chat.qualityMode=cost`：普通无工具回合只调用一次聊天模型，不调用审校，也不在送达后另起记忆判断。`conversationState` 仍初始化、注入、衰减并按原有权限门提交 styleFlags；依赖审校结果的话题/事项/偏好/情绪增量在 cost 档不会每轮更新。需要这些增量时显式改 `chat.qualityMode=review`。
 - 仅当 `chat.qualityMode=review`、`conversationState.enabled` 和 `reviewEnabled` 都开启、存在 AI Key、草稿非空且该轮没有执行工具时，Engine 才调用审校。
-- 审校 system 使用静态 `CONVERSATION_REVIEW_CONTRACT`；user 只包含 `current_user`、`draft_reply`、`style_flags`。`style_flags` 由 `src/conversation-style.js` 从最近回复计算，只传数字/布尔标记，不传历史原文。
+- 审校 system 使用静态 `CONVERSATION_REVIEW_CONTRACT`；user 只包含当前用户、草稿、人格表达快照和 `style_flags`。`style_flags` 由 `src/conversation-style.js` 从最近回复计算，只传数字/布尔标记，不传历史原文。审校可提供结构化表达指导，但不能补事实或改写正文。
 - 审校返回当前话题、结构化未完成事项、交流偏好、用户情绪、首字面证据的共同梗候选、安全画像枚举、本会话语气与全局情绪抽象增量。工具结果、搜索和外发回合跳过审校；带附件文本仍可审校表达，但不允许沉默。
 - 严格校验完整 JSON schema；超时、非法 JSON、模型错误或非法枚举时丢弃审校结果并使用原草稿，状态也不更新。
 - 只有 OneBot/官方 QQ 私聊、无附件、命中明确短确认/告别白名单时才允许沉默；沉默时 `turn.assistantText=null`，提交只写 user，不触发聊天终止或主动回访。
-- `Engine.handle({deferCommit:true})` 只携带审校结果；`commitTurn()` 在历史写入后更新短期状态。`src/index.js` 对 silent/suppressed 的延迟提交也先调用 `onBeforeSend()`，保证提交后不会被新消息重新合并。
-- 跨轮习惯依靠连续问句、重复开头、最高相似度和表情重复统计，不保存最近回复原文；它仍依赖审校模型正确改稿，因此是概率性行为而非输出保证。
+- `Engine.handle({deferCommit:true})` 只携带审校结果；`commitTurn()` 在历史写入后更新短期状态。表达指导与投递计划不能绕过 gateway 的来源、权限、TTL 和真实发送边界。`src/index.js` 对 silent/suppressed 的延迟提交也先调用 `onBeforeSend()`，保证提交后不会被新消息重新合并。
+- 跨轮习惯依靠连续问句、重复开头、最高相似度和表情重复统计，不保存最近回复原文；审校模型只在需要时提供状态更新或表达指导，结果失败会回退原稿，因此是概率性行为而非输出保证。
 - 自动记忆判断只在 review 档、`memory.enabled`/`autoExtract` 开启且送达提交后运行；cost 档普通文本不送记忆判断，明确“记住”仍直接保存。日/周用户理解整理是独立后台任务，不属于每轮普通判断。
 
 ### 请求格式
@@ -706,11 +706,11 @@ DeepSeek 思考模式默认开启，默认 effort 为 `high`；思考模式下 `
 
 ### 调整分段发送节奏
 
-- 计划：`src/gateway/delivery.js` 的 `canSegmentReply()`、`planReplySegments()`、`calculateReplyDelay()`、`deliverPlannedReply()`、`deliverExpressionPlan()`。
+- 计划：`src/gateway/expression-plan.js`、`expression-strategy.js`、`natural-segments.js` 与 `delivery.js` 的可信单元、自然边界和延迟函数；旧 `planReplySegments()` 仅保留兼容用途。
 - 生产接线：`src/index.js` 的 `createReplyFlow().deliverReply/processEvent`；历史提交在 `src/gateway/commit.js`；旧 `src/delivery.js` 仅兼容 re-export，测试直接复用生产工厂。
-- 只允许 QQ/OneBot 长纯文本，最多两段，总字符不超过 180、单段不超过 120；代码、URL、列表/表格、结构化内容、图片、表情、动作结果和 `actionExecuted:true` 不分段。
-- 后续段在发送前按该段文字重新计算 `replyDelay`；不再叠加固定 gap，段间等待同样遵守长度、慢节奏、`jitter` 和 `maxMs`。`delayOverride` 仍只覆盖首段等待。`replyDelay.enabled:false` 禁用分段和等待。
-- 首段前调用提交边界；每段成功后才写对应 assistant 文本。partial/fail 只保留已成功段；主动回访走 `deliverPreparedPlan` 的单单元计划，不再按普通回复分段，避免重试重复。
+- 人格和审校只提供可选表达倾向/语义单元；没有安全单元时才回退已有自然边界。代码、URL、列表/表格、结构化内容、图片、表情、动作结果、权限说明和 `actionExecuted:true` 不分段。
+- 后续单元在发送前按该单元文字重新计算 `replyDelay`；不再叠加固定 gap，段间等待同样遵守长度、慢节奏、`jitter` 和 `maxMs`。`delayOverride` 仍只覆盖首段等待。`replyDelay.enabled:false` 禁用分段和等待。
+- 首段前调用提交边界；每个真实单元成功后才写对应 assistant 文本。partial/fail 只保留已成功单元；主动回访走 `deliverPreparedPlan` 的单单元计划，不按普通回复分段，避免重试重复。
 - 修改后运行 `test/delivery.test.js`、`test/reply-flow.test.js`、`test/message-batcher.test.js`，并用 OneBot 纯文本回复检查两段顺序和中途打断。
 
 ## 10. 表情库
@@ -1144,9 +1144,9 @@ robocopy "C:\Projects\alice-qqbot" "C:\Backups\alice-qqbot-YYYYMMDD-HHMMSS" /E /
 - 群长期记忆按群共享，所有成员共同影响；不适合保存成员私密信息。
 - 安全画像可在同账号私聊/群间延续；话题和未完成事项按调用者/来源 ACL 可见。全局拟人情绪只含枚举和数值，不保存来源。
 - 场景长度、独立观点和“不逐点回应”主要依赖提示词及模型执行；静态测试不能保证每次真实生成都遵守。
-- 表达审校会收到无原文的习惯统计，但改稿仍依赖审校模型，不能保证每次必然识别或改得自然；每次会多一次低成本 AI 调用。
-- 分段发送概率触发且最多两段；首段成功、后续失败时公开渠道无法撤回首段，系统只保证不重发失败段。
-- 审校失败会回退原草稿；全局情绪和短期状态随之保持上一次已提交值。
+- 表达审校会收到当前草稿、人格表达快照和无原文的习惯统计；它可以建议语义单元或回退，但不能保证每次识别或拆得自然。默认 `cost` 档不增加审校调用，`review` 档才会调用。
+- 分段由人格、情绪、关系、场景和可信表达指导共同决定，不是所有人格的统一规则；高事实密度内容优先保持单条。首个单元成功后公开渠道无法撤回，后续失败时系统只保证不重发失败单元。
+- 审校失败会回退原草稿和单条投递；全局情绪和短期状态随之保持上一次已提交值。人格表达策略不会因一次失败被写入长期人格。
 - 自动记忆每条消息会增加一次低成本 AI 调用；判断失败时该条记忆会丢失。
 - 记忆去重是归一化精确匹配，不做向量/语义检索；注入按重要度、最近访问时间排序。
 - `recall` 也是关键词/二元组匹配，不做语义搜索；关键词选得不好会漏召回。

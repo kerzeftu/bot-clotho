@@ -196,7 +196,8 @@ src/server.js ──> src/engine.js ──> src/ai.js
 
 ### 短期状态、审校与拟人情绪
 
-- 只有非工具最终草稿会进入独立审校；请求固定为系统契约 + 一条 JSON，载荷严格为 `current_user/draft_reply/style_flags`。`style_flags` 只含连续问句数、重复开头、草稿与最近回复的最高相似度、表情重复/是否发送、是否允许沉默等数字或布尔标记，不传历史原文、账号、图片、其他会话或长期记忆。
+- 只有非工具最终草稿会进入独立审校；请求固定为系统契约 + 一条 JSON，载荷包含当前用户、草稿、人格表达快照和 `style_flags`。`style_flags` 只含连续问句数、重复开头、草稿与最近回复的最高相似度、表情重复/是否发送、是否允许沉默等数字或布尔标记，不传历史原文、账号、图片、其他会话或长期记忆。
+- 审校的表达指导是可选的投递建议，不是第二次正文生成：它可以标出语义单元、停顿或回退，但不能补事实、改变权限/受众或强制某种标点。cost 模式不调用审校；非法或不确定指导由 gateway 回退安全单条/自然边界。
 - `CONVERSATION_REVIEW_CONTRACT` 固定为 system；结果必须符合严格 schema。失败、超时或非法 JSON 时使用原草稿且不更新状态。
 - 空 `topic/unfinished/preference` 保留上次已提交值；`unfinished_items` 用稳定文字 ID 去重并支持 `open/done/cancelled`。用户情绪、共同梗、画像和全局情绪分别有 TTL；状态更新在发送提交边界后进行，取消草稿不写。
 - 工具、联网和外发回合不审校，避免改写动作结果。带附件文本可以审校表达，但不允许 silent。
@@ -305,11 +306,11 @@ src/server.js ──> src/engine.js ──> src/ai.js
 
 ## 分段发送
 
-- `createReplyFlow()` 对无 `expressionPlan` 的 QQ/OneBot 纯文本仍调用 `planReplySegments()` 兼容分段（最多两段、总可见字符不超过 180、单段不超过 120）；有 `expressionPlan` 时按 text/face/image 单元顺序逐条发送。发送/账本实现只在 `src/gateway/delivery.js`。
-- `actionExecuted`、图片、表情、代码、URL、列表/表格或结构化输出禁用分段；普通回复约 35%，工具、搜索、recall 或认真处理约 50%。
-- 段间默认随机 180–900ms，`replyPacing.gapMinMs/gapMaxMs/probability` 可覆盖；搜索、工具和认真请求会延长停顿。
-- 首段发送前调用合并器提交边界；每段发送成功后才写入对应 assistant 历史。partial/fail 时保留已成功段并停止剩余段，不补发失败段。
-- `replyDelay.enabled: false` 时关闭分段和段间等待。
+- `src/gateway/expression-plan.js` 优先消费宿主、人格和审校产生的可信语义单元；没有可用单元时，`src/gateway/natural-segments.js` 只按原文已有自然边界精确切片，无法安全判断则保持单条。`planReplySegments()` 仅作为旧兼容路径。
+- 单元数量受人格策略和全局 `maxUnits` 双重上限；严谨人格可以保持完整说明，随性人格在普通闲聊中可以只说一个主要意图、再补一条。`actionExecuted`、图片、表情、代码、URL、列表/表格、结构化输出和权限说明禁用分段；回访强制单单元。
+- 分段不改写正文。每个真实 sent 单元独立进入 assistant 历史；unknown、取消、partial、费用和重试语义仍由 gateway/ledger 决定。
+- 段间默认随机 180–900ms，`replyPacing.gapMinMs/gapMaxMs/probability` 可覆盖；搜索、工具和认真请求会延长停顿。`replyDelay.enabled: false` 时关闭分段和段间等待。
+- 首段发送前调用合并器提交边界；每个单元发送成功后才写入对应 assistant 历史。partial/fail 时保留已成功单元并停止剩余发送，不补发失败单元。
 
 ## 连续消息合并与打断
 

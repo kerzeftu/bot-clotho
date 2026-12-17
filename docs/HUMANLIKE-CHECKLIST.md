@@ -13,7 +13,7 @@
 
 | ID | 目标 | 实际行为与代码位置 | 测试证据 | 边界与如实说明 |
 | --- | --- | --- | --- | --- |
-| HM-01 | 场景长度 | `src/style.js` `STYLE_CONTRACT` 按寒暄、倾诉、知识/步骤、收尾分档；`src/engine.js` `_runAI` 把约束稳定放在静态 system 末尾。 | `test/core.test.js`: `engine appends the short-reply style contract after other prompt sections`。 | 运行时是提示词约束，不是字符串截断；真实模型仍可能偶尔过长。 |
+| HM-01 | 场景长度 | `src/style.js` `STYLE_CONTRACT` 按寒暄、倾诉、知识/步骤、收尾分档；`src/engine.js` `_runAI` 把约束稳定放在静态 system 末尾。 | `test/core.test.js`: `engine appends the persona-adjustable style contract after other prompt sections`。 | 运行时是提示词约束，不是字符串截断；真实模型仍可能偶尔过长。 |
 | HM-02 | 暂时不接话 | `src/engine.js` `_silenceAllowed` 限定 QQ/OneBot 私聊、无附件的明确短确认；`_reviewedReply` 只有审校 `silence` 与白名单同时成立才沉默；提交边界仍记录 user。 | `test/core.test.js`: `silence is limited to explicit acknowledgements and rejects unsafe text`、`review updates state only in commitTurn...`。 | 群聊、本机、附件、问题、求助、危险信号和动作回合不能 silence；AI 审校失败回退原草稿。 |
 | HM-03 | 语义等待 | `src/message-batcher.js` `calculateInputSilence` 对未完标点、连接词、未完成图片说明和短时碎裂输入增加 300–1000ms 有界等待；明确问句保持基础静默；`_schedule` 有总上限。 | `test/message-batcher.test.js`: `unfinished input waits slightly longer...`、`input timing handles image captions...`、`a hard collection cap prevents endless waiting...`、`bounded in-memory burst habit...`。 | 规则判断语义线索并限制等待，不保证真正理解每一句；burst 习惯只保存最近会话内计数，不保存文本。 |
 | HM-04 | 补充与换题 | `src/message-batcher.js` `isExplicitAcknowledgement` 把生成期纯 ACK 放进 `supplements`；实质消息 abort 当前轮并 requeue。abort 后的 ACK 留在 pending，`getSupplements`/`markSupplementsCommitted` 把已关注补充写入历史。 | `test/message-batcher.test.js`: `only explicit acknowledgement forms...`、`acks arriving after an abort stay behind...`、`an acknowledgement during drafting...`、`uncommitted supplements are cleared...`。 | ACK 白名单是保守规则；非 ACK 都按新输入中断，宁可重算也不把换题误当补充。 |
@@ -25,15 +25,16 @@
 | HM-10 | 慢关系与接受偏好 | `src/conversation-state.js` `updateTurn` 仅在跨日首次交互增加关系、明确暖意有 6 小时间隔；`relationshipLabel` 输出“刚开始熟悉/有一定熟悉感/比较熟悉”；边界偏好持久化。 | `test/conversation-state.test.js`: `relationship changes by distinct interaction and explicit boundaries, not message count, and profile storage is bounded`。 | 不按消息数量刷熟；画像是表达背景，不是现实承诺或对亲密的索取。 |
 | HM-11 | 延续用户情绪 | `src/conversation-state.js` `normalizeUserEmotion`、`projectUserEmotion`、`updateTurn` 保存短时用户情绪；默认 6 小时 TTL、衰减、换题乘 0.45；`src/engine.js` 和 `src/follow-up.js` 只把它作为用户状态。 | `test/conversation-state.test.js`: `user emotion persists through unrelated chat, decays, weakens on topic change, and never mirrors into global mood`。 | 采用抽象枚举/强度，不推断原因；不会把用户低落直接写成 Alice 的全局低落。 |
 | HM-12 | 共同梗 | `src/conversation-state.js` `common_meme` 必须由当前用户原文逐字出现；首次保存为 `candidate`，同一短语再次由用户原文出现并被审校识别为共同梗时更新为 `confirmed`；`projectConversation` 只暴露 confirmed 且未过期项。 | `test/conversation-state.test.js`: `common memes require current user evidence and only expose after a second-context confirmation`；`test/follow-up.test.js`: `...structured short state`。 | 不会虚构线下共同经历；未确认候选不会作为“已确证共同梗”注入。 |
-| HM-13 | 不必面面俱到 | `src/style.js` 明确禁止逐点回应、复述、总结和资料清单；审校契约同样删除逐点客服式回应；`src/engine.js` 只把必要画像/上下文放入动态 user。 | `test/core.test.js`: `engine appends the short-reply style contract after other prompt sections`、`review updates state only in commitTurn...`。 | 这是提示词与审校策略；信息型问题仍需完整关键条件，无法用固定字数保证自然。 |
-| HM-14 | 打字节奏与偶尔分条 | `src/gateway/delivery.js` `planReplySegments`（兼容导入经 `src/compat/delivery.js`）只对 QQ/OneBot 长纯文本按概率拆最多两段；`src/index.js` `createReplyFlow` 发送前锁轮、成功段后提交，后续每段按该段实际可见字数、共享抖动和上限计算延迟；代码/URL/动作/媒体不分段；回访强制单段。 | `test/delivery.test.js`: `reply planning creates at most two natural sentences...`、`cancelled queued work returns immediately without letting later work bypass the active head...`；`test/reply-flow.test.js`: `each segment waits by its own text with shared jitter, cap, and slow pacing`、`segmented sends keep the first delivered segment...`、`disabled reply delay disables segmentation...`；`test/message-batcher.test.js` 的 ACK/补丁顺序测试。 | 分段是概率行为且最多两段；首段发出后不可撤回，后续失败只保留已成功段。 |
+| HM-13 | 不必面面俱到 | `src/style.js` 明确禁止逐点回应、复述、总结和资料清单；审校契约同样删除逐点客服式回应；`src/engine.js` 只把必要画像/上下文放入动态 user。 | `test/core.test.js`: `engine appends the persona-adjustable style contract after other prompt sections`、`review updates state only in commitTurn...`。 | 这是提示词与审校策略；信息型问题仍需完整关键条件，无法用固定字数保证自然。 |
+| HM-14 | 人格驱动的消息单元与节奏 | v2 人格包的 `expression` 经 `src/conversation-style.js` 合成当前策略；`src/gateway/expression-plan.js` 优先消费可信语义单元，旧路径再按 `src/gateway/natural-segments.js` 的安全自然边界回退分段；`src/index.js` 发送前锁轮、成功单元后提交，按每单元可见字数计算延迟；代码/URL/动作/媒体/权限说明不分段，回访强制单单元。 | `test/humanlike-expression-v3.test.js`：v2 表达字段、人格策略、gateway 分段与回退；`test/delivery.test.js`、`test/reply-flow.test.js`：单元顺序、延迟、取消、partial 提交；`test/message-batcher.test.js`：ACK/批次顺序。 | 分段是人格与情境共同决定的可选行为，不是统一规则；严谨或高事实密度内容保持完整。首个真实单元发出后不可撤回，后续失败只保留已成功单元。 |
 | HM-15 | AI 机械习惯判断 | `src/conversation-style.js` `buildStyleFlags` 本地计算连续问句、重复开头、草稿相似度、表情重复；`src/engine.js` `_reviewReply` 只把 `style_flags` 和当前文本/草稿发给独立审校 AI；`src/conversation-state.js` 持久化数字/布尔统计，不存历史原文。 | `test/conversation-state.test.js`: `cross-turn style metrics persist only aggregate numbers and booleans`；`test/core.test.js`: `review updates state only in commitTurn...` 校验载荷键；`test/message-batcher.test.js`: `bounded in-memory burst habit...`。 | 审校 AI 可能误判或改得不自然；统计能提示常见重复，但不能保证识别所有语义习惯。 |
 
-## 本轮人格差异化表达（20261217-humanlike-expression-v3）
+## 当前人格差异化表达
 
-- 人格包 v2 可选 `expression.length/omission/punctuation/explanation` 字段，经过 studio 校验、草稿/审核/发布快照、loader/runtime 回合冻结；缺失时保持旧包行为。
+- 人格包 v2 可选 `expression.length/omission/punctuation/explanation` 字段，经过 studio 校验、草稿/审核/发布快照、loader/runtime 回合冻结；缺失时保持旧包行为。示例包为 `personas/packages/xi-v2.json`，不启用则仍使用默认回退。
 - 回合策略由 `src/conversation-style.js` 纯计算合成：人格字段优先，其次行为倾向，再结合情绪、关系、群聊与消息形态；安全上下文只收紧表达，不改变权限或受众。
-- gateway 仅消费投递形态：策略可选择自然分段与停顿；只沿已有句末标点精确切片，不改写正文，受 `maxUnits` 和既有 unknown/取消/真实 sent 契约约束。
+- 审校 agent 只在 `chat.qualityMode=review` 时提供可选表达指导；默认 `cost` 不增加调用。指导可以建议语义单元、留白和自然停顿，但不能改写正文、补事实或统一删句号。
+- gateway 只消费可信投递形态：优先语义单元，无法安全判断时回退到已有自然边界或单条；受 `maxUnits`、安全否决、unknown/取消/真实 sent 契约约束。
 - 这些能力只提供静态/定向测试证据；不能保证真实模型每次都达到主观自然度，也未替代真实 QQ、模型供应商或账单联调。
 
 ## 验证命令
