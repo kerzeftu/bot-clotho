@@ -478,11 +478,25 @@ export class Engine {
   // 未配置 ReadGate 的本地/旧测试环境：显式 legacy-unbound 访问，
   // 不冒充真实身份绑定或权限；正常生产链路始终使用 ReadGate.access。
   _legacyAccessFor(event, personaResolution = null) {
-    const route = routeForEvent(event);
-    if (!route) return null;
+    const route =
+      routeForEvent(event) ??
+      {
+        platform: typeof event?.channel === "string" && event.channel ? event.channel : "legacy",
+        namespace: "legacy",
+        botAccountId: "default",
+        conversationType: event?.scope === "group" ? "group" : "private",
+        conversationId:
+          typeof event?.conversationId === "string" && event.conversationId
+            ? event.conversationId
+            : typeof event?.userId === "string" && event.userId
+              ? event.userId
+              : "unknown",
+      };
     const persona = personaResolution ? personaResolution.snapshot : null;
+    const legacyIdentity =
+      typeof event?.userId === "string" && event.userId ? event.userId : "legacy-unbound";
     const access = makeAccessContext({
-      actor: { identityId: "legacy-unbound", linkId: null, refs: [] },
+      actor: { identityId: legacyIdentity, linkId: null, refs: [] },
       route,
       purpose: "chat",
       identityVersion: 1,

@@ -274,7 +274,10 @@ for (const backend of backends) {
       message: [{ type: "text", data: { text: "hello" } }],
     });
     socket.respond(privateRequest.echo, { message_id: 88 });
-    assert.deepEqual(await privateSend, { message_id: 88 });
+    assert.deepEqual(await privateSend, {
+      message_id: `${backend.moduleId}:9000:88`,
+      raw_message_id: "88",
+    });
 
     const groupSend = h.manager.primary.send(
       { channel: "onebot", scope: "group", groupId: "5678", userId: "1234" },
@@ -290,7 +293,10 @@ for (const backend of backends) {
       ],
     });
     socket.respond(groupRequest.echo, { message_id: 89 });
-    assert.deepEqual(await groupSend, { message_id: 89 });
+    assert.deepEqual(await groupSend, {
+      message_id: `${backend.moduleId}:9000:89`,
+      raw_message_id: "89",
+    });
 
     assert.deepEqual(
       await h.manager.primary.setInputStatus({

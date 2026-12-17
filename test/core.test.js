@@ -275,6 +275,12 @@ test("config deep merge, validation, secret preservation, and public scrubbing",
     maxInjected: 10,
     judgeModel: "",
     judgeTimeoutMs: 15000,
+    listen: {
+      enabled: false,
+      idleSeconds: 45,
+      maxEvents: 8,
+      windowSeconds: 180,
+    },
   });
   assert.deepEqual(defaultConfig.replyDelay, {
     enabled: true,

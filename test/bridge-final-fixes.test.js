@@ -8,6 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import { createBridgeManager } from "../src/bridges/manager.js";
@@ -345,7 +346,7 @@ test("F4 空间发布在异步门后目标失效，零 send_qzone_msg", async (t
   await h.manager.start(() => {});
   await waitFor(() => h.manager.status().ready === true, { label: "qzone adapter ready" });
   const adapter = h.manager.primary;
-  const root = await mkdtemp(path.join(process.env.TMPDIR, "bridge-final-fixes-qzone-"));
+  const root = await mkdtemp(path.join(process.env.TMPDIR ?? os.tmpdir(), "bridge-final-fixes-qzone-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const config = {
     qzone: { enabled: true, autoPublish: true, ugc_right: 1, target_uins: [] },
