@@ -13,6 +13,10 @@
 - **无外发**：本层代码没有网络/模型/OneBot 调用；关闭能力门或操作草稿时不产生外发。
 - **复制不带绑定/记忆/草稿/运行数据**：`copyPersona` 只复制当前已发布人格包定义，生成新 `personaId`、新 `packageId` 与修订 1；不复制账号绑定、会话路由、草稿、素材、记忆或演化数据。
 
+## 程序性与非程序性实现倾向
+
+人格包可以声明 `implementation.global` 与 `implementation.perDimension`，以及可选的 `nonProcedural` 素材。它们描述构建倾向与素材归属：程序性内容只对应当前框架已有的行为条件/倾向，非程序性内容仍由模型结合上下文理解。字段缺失时保持 `unspecified`；当前实现不把它解释为实时百分比，不会据此生成脚本、权限或新的状态机。只有已经存在的 Runtime、Hub、关系和表达机制会实际消费对应配置。
+
 ## 人格包格式（schemaVersion 2）
 
 定义与校验集中在 `src/persona/studio/package-format.js`：

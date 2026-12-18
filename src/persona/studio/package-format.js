@@ -79,6 +79,29 @@ export const V2_LEGACY_FIELDS = Object.freeze([
   "firstContactTemplates",
   "goodnightTemplates",
 ]);
+export const IMPLEMENTATION_VALUES = Object.freeze([
+  "procedural",
+  "nonProcedural",
+  "mixed",
+  "unspecified",
+]);
+export const IMPLEMENTATION_DIMENSIONS = Object.freeze([
+  "social",
+  "energy",
+  "motivation",
+  "attention",
+  "emotion",
+  "expression",
+  "evolution",
+]);
+export const NON_PROCEDURAL_FIELDS = Object.freeze([
+  "thinking",
+  "motives",
+  "social",
+  "interests",
+  "boundaries",
+  "reviewPreferences",
+]);
 export const V2_TOP_LEVEL_FIELDS = Object.freeze([
   "schemaVersion",
   "packageId",
@@ -88,6 +111,8 @@ export const V2_TOP_LEVEL_FIELDS = Object.freeze([
   "sections",
   "behavior",
   "expression",
+  "implementation",
+  "nonProcedural",
   ...V2_LEGACY_FIELDS,
 ]);
 const V2_TOP_LEVEL_SET = new Set(V2_TOP_LEVEL_FIELDS);
@@ -504,6 +529,28 @@ export function validateV2PersonaPackage(
       `.expression 包含未识别字段（已忽略）：${expressionUnknown.join(", ")}`,
     );
   }
+  let implementation = { global: "unspecified", perDimension: {} };
+  if (value.implementation !== undefined) {
+    if (!isPlainObject(value.implementation)) return invalid(label, ".implementation 必须是 JSON 对象");
+    const global = value.implementation.global ?? "unspecified";
+    if (!IMPLEMENTATION_VALUES.includes(global)) return invalid(label, ".implementation.global 值无效");
+    const perDimension = value.implementation.perDimension ?? {};
+    if (!isPlainObject(perDimension)) return invalid(label, ".implementation.perDimension 必须是 JSON 对象");
+    for (const [key, setting] of Object.entries(perDimension)) {
+      if (!IMPLEMENTATION_DIMENSIONS.includes(key) || !IMPLEMENTATION_VALUES.includes(setting)) return invalid(label, `.implementation.perDimension.${key} 值无效`);
+    }
+    implementation = { global, perDimension: { ...perDimension } };
+  }
+  let nonProcedural = {};
+  if (value.nonProcedural !== undefined) {
+    if (!isPlainObject(value.nonProcedural)) return invalid(label, ".nonProcedural 必须是 JSON 对象");
+    for (const [key, text] of Object.entries(value.nonProcedural)) {
+      if (!NON_PROCEDURAL_FIELDS.includes(key)) return invalid(label, `.nonProcedural.${key} 未识别`);
+      if (typeof text !== "string" || !text.trim() || text.trim().length > MAX_PERSONA_PROMPT_CHARS) return invalid(label, `.nonProcedural.${key} 必须是非空短文本`);
+      nonProcedural[key] = text.trim();
+    }
+  }
+
   const expression = {};
   for (const key of V2_EXPRESSION_FIELDS) {
     const raw = Object.hasOwn(rawExpression, key)
@@ -539,6 +586,8 @@ export function validateV2PersonaPackage(
     sections,
     behavior,
     expression,
+    implementation,
+    nonProcedural,
   };
   for (const key of V2_LEGACY_FIELDS) {
     if (Object.hasOwn(legacyChecked.value, key)) {

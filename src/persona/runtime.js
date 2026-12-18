@@ -103,6 +103,8 @@ function normalizeStudioSnapshot(studioSnapshot) {
     sections: studioSnapshot.sections,
     behavior: studioSnapshot.behavior,
     expression: studioSnapshot.expression,
+    implementation: studioSnapshot.implementation,
+    nonProcedural: studioSnapshot.nonProcedural,
     warnings: [],
   });
   return deepFreeze({

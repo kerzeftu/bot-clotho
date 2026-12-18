@@ -423,6 +423,8 @@ async function readPackage({
         sections: pkg.sections,
         behavior: pkg.behavior,
         expression: pkg.expression,
+        implementation: pkg.implementation,
+        nonProcedural: pkg.nonProcedural,
         warnings: valid.warnings ?? [],
       };
     }
@@ -514,7 +516,11 @@ export async function loadPersonaSnapshot({
     fallback: false,
     studio: loaded.value.studio ?? null,
     ...(loaded.value.studio
-      ? { expression: loaded.value.studio.expression }
+      ? {
+          expression: loaded.value.studio.expression,
+          implementation: loaded.value.studio.implementation,
+          nonProcedural: loaded.value.studio.nonProcedural,
+        }
       : {}),
   });
   return applyOverrides(base, overrides, overrideError, warn);
