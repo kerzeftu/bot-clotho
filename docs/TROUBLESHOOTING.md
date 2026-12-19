@@ -130,6 +130,7 @@ Client network socket disconnected before secure TLS connection was established
 - 是否被 AI 拒绝，查看 `data/stickers/rejected.json`。
 - 图库是否达到 1000 张上限。
 - 下载是否失败（URL 过期、VPN、网络）。
+- 如果日志显示“表情图片地址不允许指向内网”，而网络使用 fake-IP/TUN DNS：当前仅对已知 QQ 图片域名（`*.qpic.cn`、`multimedia.nt.qq.com.cn`）的 `198.18.0.0/15` 解析结果做受限兼容；其他域名仍会按 SSRF 防护拒绝。可先切换 real-IP/redir-host DNS，并确认没有重定向到真实私网地址。
 
 ## 表情发不出去
 

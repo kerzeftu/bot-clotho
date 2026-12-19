@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lookup } from "node:dns/promises";
+import { lookup as defaultLookup } from "node:dns/promises";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
@@ -179,7 +179,27 @@ function isPrivateAddress(address) {
   return mapped ? isPrivateAddress(mapped[1]) : false;
 }
 
-async function assertPublicHttpsUrl(value) {
+function isFakeIpAddress(address) {
+  if (!net.isIPv4(address)) return false;
+  const [a, b] = address.split(".").map(Number);
+  return a === 198 && (b === 18 || b === 19);
+}
+
+function isTrustedQqImageHost(hostname) {
+  const normalized = String(hostname ?? "").toLowerCase().replace(/\.$/u, "");
+  return normalized === "multimedia.nt.qq.com.cn" ||
+    normalized === "qpic.cn" ||
+    normalized.endsWith(".qpic.cn");
+}
+
+export function isAllowedQqFakeIpResolution(hostname, addresses) {
+  return isTrustedQqImageHost(hostname) &&
+    Array.isArray(addresses) &&
+    addresses.length > 0 &&
+    addresses.every((item) => isFakeIpAddress(item?.address ?? item));
+}
+
+export async function assertPublicHttpsUrl(value, { lookupImpl = defaultLookup } = {}) {
   let url;
   try {
     url = new URL(value);
@@ -201,10 +221,11 @@ async function assertPublicHttpsUrl(value) {
   if (net.isIP(hostname)) {
     addresses = [{ address: hostname }];
   } else {
-    addresses = await lookup(hostname, { all: true });
+    addresses = await lookupImpl(hostname, { all: true, verbatim: true });
   }
   if (!addresses.length) throw new TypeError("表情图片域名无法解析");
-  if (addresses.some((item) => isPrivateAddress(item.address))) {
+  if (addresses.some((item) => isPrivateAddress(item.address)) &&
+      !isAllowedQqFakeIpResolution(hostname, addresses)) {
     throw new TypeError("表情图片地址不允许指向内网");
   }
   return url;
@@ -240,11 +261,14 @@ async function readLimitedBody(response, maxBytes) {
   return Buffer.concat(chunks);
 }
 
-async function fetchImageBytes(urlValue, { fetchImpl, maxBytes, timeoutMs = 20_000 }) {
+async function fetchImageBytes(
+  urlValue,
+  { fetchImpl, lookupImpl = defaultLookup, maxBytes, timeoutMs = 20_000 },
+) {
   if (typeof fetchImpl !== "function") throw new TypeError("当前环境不支持网络请求");
   let current = String(urlValue);
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
-    await assertPublicHttpsUrl(current);
+    await assertPublicHttpsUrl(current, { lookupImpl });
     const signal = AbortSignal.timeout(timeoutMs);
     const response = await fetchImpl(current, { redirect: "manual", signal });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -294,6 +318,7 @@ export class StickerLibrary {
     logger = console,
     chat = defaultChat,
     fetchImpl = globalThis.fetch,
+    lookupImpl = defaultLookup,
     now = () => new Date(),
     random = Math.random,
     verifySources = null,
@@ -319,6 +344,7 @@ export class StickerLibrary {
     this.logger = logger;
     this.chat = chat;
     this.fetchImpl = fetchImpl;
+    this.lookupImpl = lookupImpl;
     this.now = now;
     this.random = random;
     this.verifySources = verifySources;
@@ -889,6 +915,7 @@ export class StickerLibrary {
     try {
       bytes = await fetchImageBytes(url, {
         fetchImpl: this.fetchImpl,
+        lookupImpl: this.lookupImpl,
         maxBytes: Math.min(settings.maxFileSizeBytes, 8 * 1024 * 1024),
       });
     } catch (error) {

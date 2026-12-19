@@ -7,7 +7,7 @@ import test from "node:test";
 import { chat as aiChat } from "../src/ai.js";
 import { bodyFromOneBotReply, parseOneBotMessage } from "../src/adapters/shared.js";
 import { defaultConfig } from "../src/config.js";
-import { StickerLibrary } from "../src/stickers.js";
+import { isAllowedQqFakeIpResolution, StickerLibrary } from "../src/stickers.js";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z4xQAAAAASUVORK5CYII=",
@@ -23,6 +23,17 @@ function config(overrides = {}) {
   value.stickers = { ...value.stickers, ...(overrides.stickers ?? {}) };
   return value;
 }
+
+test("allows fake-IP DNS only for the known QQ image host set", () => {
+  const fake = [{ address: "198.18.0.172", family: 4 }];
+  assert.equal(isAllowedQqFakeIpResolution("gchat.qpic.cn", fake), true);
+  assert.equal(isAllowedQqFakeIpResolution("multimedia.nt.qq.com.cn", fake), true);
+  assert.equal(isAllowedQqFakeIpResolution("evil.example", fake), false);
+  assert.equal(
+    isAllowedQqFakeIpResolution("gchat.qpic.cn", [{ address: "192.168.1.2", family: 4 }]),
+    false,
+  );
+});
 
 test("sticker defaults use the relaxed caps and thresholds", () => {
   assert.equal(defaultConfig.stickers.maxItems, 1000);
@@ -79,7 +90,7 @@ function cuteReview(overrides = {}) {
   };
 }
 
-async function fixture(t, { chat, fetchImpl, now } = {}) {
+async function fixture(t, { chat, fetchImpl, lookupImpl, now } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "qqbot-stickers-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const replies = [];
@@ -96,12 +107,48 @@ async function fixture(t, { chat, fetchImpl, now } = {}) {
     fetchImpl:
       fetchImpl ??
       (async () => new Response(PNG, { status: 200, headers: { "content-type": "image/png" } })),
+    lookupImpl: lookupImpl ?? (async () => [{ address: "93.184.216.34", family: 4 }]),
     now: now ?? (() => new Date("2026-10-19T12:00:00.000Z")),
     random: () => 0.5,
   });
   await library.init();
   return { root, library };
 }
+
+test("collects a QQ sticker when DNS returns a trusted fake-IP", async (t) => {
+  const { library } = await fixture(t, {
+    lookupImpl: async () => [{ address: "198.18.0.172", family: 4 }],
+  });
+  const result = await library.observe(
+    stickerEvent({ attachments: [{
+      type: "image",
+      url: "https://gchat.qpic.cn/sticker.png",
+      file: `${"b".repeat(32)}.png`,
+      summary: "[动画表情]",
+      subType: 1,
+    }] }),
+    config(),
+  );
+  assert.equal(result.saved, true);
+});
+
+test("rejects a non-QQ host resolved to fake-IP", async (t) => {
+  const { library } = await fixture(t, {
+    lookupImpl: async () => [{ address: "198.18.0.172", family: 4 }],
+  });
+  const result = await library.observe(
+    stickerEvent({ attachments: [{
+      type: "image",
+      url: "https://example.test/sticker.png",
+      file: `${"c".repeat(32)}.png`,
+      summary: "[动画表情]",
+      subType: 1,
+    }] }),
+    config(),
+  );
+  assert.equal(result.saved, false);
+  assert.equal(result.reason, "download_failed");
+});
 
 test("collects a cute sticker once and stores its summary and file", async (t) => {
   let chatCalls = 0;
