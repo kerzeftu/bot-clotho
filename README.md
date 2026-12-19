@@ -1,6 +1,6 @@
 # bot-clotho
 
-**本地优先的 QQ 机器人框架，默认人格是汐（Alice 仍可显式选回）。**
+**本地优先的 QQ 机器人框架**
 
 bot-clotho 把对话、来源授权、持久记忆、动作预算、媒体与控制台放在同一个 Node.js 进程里。支持 NapCat，并提供 LuckyLilliaBot、Lagrange.OneBot 的标准 OneBot 11 接入路径（真实后端待验证）；也保留官方 QQ 的文本适配器。框架命名统一不重置已有状态；旧默认 Alice 配置按严格指纹加载为汐，自定义人格保留。
 
