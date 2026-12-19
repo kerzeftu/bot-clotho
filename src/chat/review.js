@@ -110,7 +110,7 @@ export async function reviewDraft({
     const parsed = JSON.parse(content);
     const normalized = normalizeConversationReview(parsed, event.text);
     if (!normalized) return null;
-    const delivery = normalizeDeliveryGuidance(parsed.delivery, draftText);
+    const delivery = normalizeDeliveryGuidance(parsed.delivery, normalized.reply);
     return delivery ? { ...normalized, delivery } : normalized;
   } catch (error) {
     if (reviewCancelled(error, signal)) throw error;

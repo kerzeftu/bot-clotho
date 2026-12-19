@@ -12,7 +12,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { formatText } from "../chat/format-text.js";
 import { routeKey } from "../core/keys.js";
 import { normalizeExpressionStrategy } from "./expression-strategy.js";
-import { splitNaturalSentenceText } from "./natural-segments.js";
+import {
+  ACTION_RESULT_PATTERN,
+  UNSAFE_SEGMENT_PATTERN,
+  splitNaturalSentenceText,
+} from "./natural-segments.js";
 import { applyTypo, TYPO_MAX_PROBABILITY } from "./typo.js";
 
 export const EXPRESSION_PLAN_VERSION = 1;
@@ -567,7 +571,9 @@ export function buildExpressionPlan({
   if (!verbatimText && guided?.mode === "semantic_units" && guided.units.length > 1) {
     const guidedText = guided.units.join("");
     const textIndex = units.findIndex((unit) => unit.kind === "text");
-    if (textIndex >= 0 && guidedText === units[textIndex].payload.text && guided.units.length <= maxUnits) {
+    const protectedText = textIndex >= 0 &&
+      (UNSAFE_SEGMENT_PATTERN.test(units[textIndex].payload.text) || ACTION_RESULT_PATTERN.test(units[textIndex].payload.text));
+    if (textIndex >= 0 && !protectedText && guidedText === units[textIndex].payload.text && guided.units.length <= maxUnits) {
       const original = units[textIndex];
       units.splice(textIndex, 1, ...guided.units.map((piece) => ({
         ...original,
@@ -576,8 +582,12 @@ export function buildExpressionPlan({
       })));
       strategySegmented = true;
       warnings.push("segmented_by_guidance");
+    } else if (protectedText) {
+      warnings.push("guidance_protected_content");
     } else if (guidedText !== units[textIndex]?.payload?.text) {
       warnings.push("guidance_untraceable");
+    } else if (guided.units.length > maxUnits) {
+      warnings.push("guidance_over_limit");
     }
   }
   if (!strategySegmented && expressionStrategy.present && expressionStrategy.segmentation === "natural" && !verbatimText) {

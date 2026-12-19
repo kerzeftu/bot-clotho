@@ -126,6 +126,18 @@ test("untraceable delivery guidance safely falls back to original text", () => {
   assert.equal(plan.warnings.includes("guidance_untraceable"), true);
 });
 
+test("semantic guidance cannot split protected URLs or action results", () => {
+  const text = "链接 https://example.test/a。请不要重复发送。";
+  const plan = buildExpressionPlan({
+    text,
+    strategy: { delivery: { mode: "semantic_units", units: ["链接 https://example.test/", "a。请不要重复发送。"] } },
+    maxUnits: 4,
+    now: 1_000,
+  });
+  assert.deepEqual(plan.units.filter((unit) => unit.kind === "text").map((unit) => unit.payload.text), [text]);
+  assert.equal(plan.warnings.includes("guidance_protected_content"), true);
+});
+
 test("invalid gateway strategy falls back to legacy behavior", () => {
   const normalized = normalizeExpressionStrategy({ present: true, segmentation: "invalid" });
   assert.equal(normalized.segmentation, "unset");
