@@ -846,7 +846,7 @@ test("loader 支持 v2 默认人格包与旧 v1 包，拒绝框架字段并回�
   assert.equal(defaultSnapshot.source, "package");
   assert.equal(defaultSnapshot.studio.schemaVersion, 2);
   assert.equal(defaultSnapshot.studio.packageId, "xi");
-  assert.equal(defaultSnapshot.studio.revision, 3);
+  assert.equal(defaultSnapshot.studio.revision, 4);
   assert.equal(defaultSnapshot.implementation.global, "mixed");
 
   // v2 包：未知字段忽略并给出警告；行为/分段进入 studio 元数据。
