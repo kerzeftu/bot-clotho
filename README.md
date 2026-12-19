@@ -94,6 +94,18 @@ npm run check   # 结构、版本和语法检查
 npm test        # 全部 Node 测试
 ```
 
+### macOS 快捷启动
+
+macOS 可在终端运行 `./start.command` 启动，用 `./stop-bot-clotho.command` 停止。若通过 ZIP 下载源码导致执行权限丢失，先运行：
+
+```bash
+chmod +x start.command stop-bot-clotho.command
+```
+
+启动脚本会检查 Node.js 是否满足 `22.23.2+`。停止脚本从 `data/config.json` 读取控制台端口，只向工作目录为本项目的 Node.js 监听进程发送 `SIGTERM`，最多等待约 30 秒完成优雅退出；端口被其他程序占用时不会关闭。使用 `--no-web` 启动时没有控制台端口，请在启动终端按 `Ctrl+C` 停止。
+
+macOS 上原生 NapCat Shell 注入在部分较新系统和 QQ 组合上可能因代码签名校验失败；更稳妥的部署方式是使用 Docker/Colima 运行 Linux 版 NapCat，再通过 OneBot 连接本机控制台与机器人。
+
 ### 无 Web 模式
 
 ```bash
@@ -144,7 +156,7 @@ CLOTHO_DISABLE_WEB=1 node src/index.js
 
 ## 重要限制
 
-当前交付不等于线上保证。以下内容尚未由本项目统一证明：真实 QQ 登录与长期运行、所有 OneBot/NapCat 版本、真实模型输出质量、供应商最终账单、Qzone 网页协议长期稳定性、Windows 实机启动以及正式部署。
+当前交付不等于线上保证。以下内容尚未由本项目统一证明：真实 QQ 登录与长期运行、所有 OneBot/NapCat 版本、真实模型输出质量、供应商最终账单、Qzone 网页协议长期稳定性、Windows/macOS 实机启动以及正式部署。
 
 定向测试和隔离环境验证只能说明对应代码路径通过了检查，不能替代真实账号或生产联调。使用时请遵守 QQ、模型供应商和素材来源的服务条款，不要将机器人用于骚扰、批量外发或规避风控。
 
