@@ -388,7 +388,7 @@ Client network socket disconnected before secure TLS connection was established
 
 ## 回复太长、太像小作文
 
-- 确认当前是否真的启用了目标人格包：汐 v2 需要把 `persona.package` 设为 `packages/xi-v2.json`；只修改 `personas/packages/xi-v2.json` 不会自动替换默认回退。
+- 确认当前是否真的启用了目标人格包：默认空 `persona.package` 使用内置汐；显式默认包路径为 `fallback/xi.json`。若选了其他包，修改默认汐文件不会影响它。
 - 检查 `src/engine.js` 的 `STYLE_CONTRACT` 是否还在系统提示词最后，以及当前人格快照是否带有 `expression` 倾向。
 - 基础人格在 `ai.systemPrompt`，不要在里面重新加入“详细解释”“多表达”之类要求；严谨人格可保留完整解释，随性人格也只是获得留白和语义分段倾向，不保证每轮都短或多条。
 - 直接注入的历史条数由 `ai.historyMessages` 控制，默认 30；0 表示注入当前保留的全部历史。如果最近历史里全是旧的长回复，模型会模仿，可以调低条数或清理该会话短期历史（保留长期记忆）。

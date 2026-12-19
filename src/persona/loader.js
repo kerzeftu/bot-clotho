@@ -295,13 +295,16 @@ function builtinSnapshot(config) {
     systemPrompt,
     preferences: stringList(persona.preferences),
     opinions: stringList(persona.opinions),
-    firstContactTemplates: null,
-    goodnightTemplates: null,
+    firstContactTemplates: DEFAULT_PERSONA.firstContactTemplates,
+    goodnightTemplates: DEFAULT_PERSONA.goodnightTemplates,
     source: "builtin",
     packagePath: null,
     warning: null,
     fallback: false,
-    studio: null,
+    studio: DEFAULT_PERSONA.studio,
+    expression: DEFAULT_PERSONA.expression,
+    implementation: DEFAULT_PERSONA.implementation,
+    nonProcedural: DEFAULT_PERSONA.nonProcedural,
   });
 }
 

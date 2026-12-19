@@ -30,12 +30,26 @@ function readDefaultPersona() {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     fail("根节点必须是 JSON 对象");
   }
-  const name = typeof parsed.name === "string" ? parsed.name.trim() : "";
-  if (!name) fail("name 必须是非空字符串");
-  if (name.length > 80) fail("name 超过 80 字符");
-  const systemPrompt =
-    typeof parsed.systemPrompt === "string" ? parsed.systemPrompt.trim() : "";
-  if (!systemPrompt) fail("systemPrompt 必须是非空字符串");
+  if (parsed.schemaVersion !== 2) fail("默认人格必须使用 schemaVersion 2");
+  const name = typeof parsed.displayName === "string" ? parsed.displayName.trim() : "";
+  if (!name) fail("displayName 必须是非空字符串");
+  if (name.length > 80) fail("displayName 超过 80 字符");
+  const sections = parsed.sections;
+  if (sections === null || typeof sections !== "object" || Array.isArray(sections)) {
+    fail("sections 必须是 JSON 对象");
+  }
+  const parts = ["identity", "character", "voice", "interaction"].map((key) => {
+    const value = typeof sections[key] === "string" ? sections[key].trim() : "";
+    if (!value) fail(`sections.${key} 必须是非空字符串`);
+    return value;
+  });
+  const examples = Array.isArray(sections.examples)
+    ? sections.examples.map((item) => typeof item === "string" ? item.trim() : "").filter(Boolean)
+    : [];
+  if (examples.length) {
+    parts.push(`语气参考示例（仅参考语感，不要照抄原句）：\n${examples.map((item) => `- ${item}`).join("\n")}`);
+  }
+  const systemPrompt = parts.join("\n\n");
   if (systemPrompt.length > 20_000) fail("systemPrompt 超过 20000 字符");
   const readList = (key) => {
     const value = parsed[key];
@@ -54,10 +68,34 @@ function readDefaultPersona() {
   };
   return Object.freeze({
     package: DEFAULT_PERSONA_PACKAGE,
+    schemaVersion: parsed.schemaVersion,
     name,
     systemPrompt,
     preferences: readList("preferences"),
     opinions: readList("opinions"),
+    studio: {
+      schemaVersion: parsed.schemaVersion,
+      packageId: parsed.packageId,
+      revision: parsed.revision,
+      language: parsed.language,
+      sections: {
+        identity: parts[0],
+        character: parts[1],
+        voice: parts[2],
+        interaction: parts[3],
+        examples,
+      },
+      behavior: parsed.behavior,
+      expression: parsed.expression ?? null,
+      implementation: parsed.implementation ?? null,
+      nonProcedural: parsed.nonProcedural ?? null,
+      warnings: [],
+    },
+    expression: parsed.expression ?? null,
+    implementation: parsed.implementation ?? null,
+    nonProcedural: parsed.nonProcedural ?? null,
+    firstContactTemplates: parsed.firstContactTemplates ?? null,
+    goodnightTemplates: parsed.goodnightTemplates ?? null,
   });
 }
 

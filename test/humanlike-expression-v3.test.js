@@ -25,9 +25,9 @@ test("v2 expression fields validate while legacy-shaped packages remain optional
   assert.deepEqual(result.value.expression, basePackage.expression);
 });
 
-test("Xi v2 package uses adaptive casual punctuation and examples without full stops", () => {
+test("default Xi package uses adaptive casual punctuation and examples without full stops", () => {
   const pkg = JSON.parse(
-    fs.readFileSync(new URL("../personas/packages/xi-v2.json", import.meta.url), "utf8"),
+    fs.readFileSync(new URL("../personas/fallback/xi.json", import.meta.url), "utf8"),
   );
   const result = validateV2PersonaPackage(pkg);
   assert.equal(result.ok, true);

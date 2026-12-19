@@ -129,7 +129,7 @@ CLOTHO_DISABLE_WEB=1 node src/index.js
 
 ## 人格与状态
 
-汐的权威回退文件是 `personas/fallback/xi.json`。如需选回 Alice：
+汐的权威人格文件是 `personas/fallback/xi.json`，默认使用 schemaVersion 2，并携带表达与实现倾向元数据。如需选回 Alice：
 
 ```json
 {
@@ -139,7 +139,7 @@ CLOTHO_DISABLE_WEB=1 node src/index.js
 }
 ```
 
-仓库中的 `personas/packages/xi-v2.json` 也需要显式配置才会启用。修改人格不会清空历史、记忆或关系；人格 JSON 按独立 MIT 许可提供，程序代码仍按项目主许可提供。详见[默认人格与回退](docs/XI-PERSONA.md)。
+默认空 `persona.package` 即使用汐，也可显式设为 `fallback/xi.json`。修改人格不会清空历史、记忆或关系；人格 JSON 按独立 MIT 许可提供，程序代码仍按项目主许可提供。详见[默认人格与回退](docs/XI-PERSONA.md)。
 
 ## 数据、备份与安全
 

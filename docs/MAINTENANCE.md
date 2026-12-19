@@ -373,10 +373,10 @@ releases/                    历史发布包
 | `followUp.timezone` | `Asia/Shanghai` | 安静时段和当前时间使用的时区。 |
 | `followUp.retryDelayMinutes` | `5` | 固定窗口内发送失败后的重试间隔。 |
 | `followUp.expiresMinutes` | `30` | 窗口有效期：`expiresAt = dueAt + expiresMinutes`，1..1440。 |
-| `persona.name` | `汐` | 未选包时的人格名；选中包后由包的 `name` 提供。 |
+| `persona.name` | `汐` | 未选包时的人格名；选中包后由包的 `name`（v1）或 `displayName`（v2）提供。 |
 | `persona.preferences` | 默认数组 | 未选包时默认人格（汐）自己的稳定喜好，最多 8 条、每条 1..120 字，写入静态 system；选中包后不合并。 |
 | `persona.opinions` | 默认数组 | 未选包时默认人格（汐）自己的稳定观点，最多 8 条、每条 1..120 字，写入静态 system；选中包后不合并。 |
-| `persona.package` | 空 | `personas/` 内的相对 `.json` 人格包；设置后由包提供稳定人格，旧 `ai.systemPrompt`/`persona.preferences/opinions` 不再合并进包。默认为空；可选汐 v2 包使用 `packages/xi-v2.json`，显式选回 Alice 使用 `fallback/alice.json`。 |
+| `persona.package` | 空 | `personas/` 内的相对 `.json` 人格包；设置后由包提供稳定人格，旧 `ai.systemPrompt`/`persona.preferences/opinions` 不再合并进包。默认为空，使用 v2 汐；显式路径为 `fallback/xi.json`，选回 Alice 使用 `fallback/alice.json`。 |
 | `persona.overrides` | `{}` | 受校验的覆盖，仅允许 `name`、`systemPrompt`、`preferences`、`opinions`；叠加在内置或包之上。 |
 | `identityLinks` | `{}` | 可信身份到共享记忆和安全跨场景画像的映射；消息历史仍按会话隔离。 |
 | `demo` | `true` | 演示模式；不会调用 AI、外发、自动收藏、收尾判断、主动回访、定时空间或空间评论。 |

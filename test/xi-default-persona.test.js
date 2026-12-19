@@ -12,6 +12,7 @@ import {
 } from "../src/config.js";
 import { DEFAULT_PERSONA } from "../src/persona/default-persona.js";
 import { loadPersonaSnapshot } from "../src/persona/loader.js";
+import { assembleSystemPrompt } from "../src/persona/studio/package-format.js";
 import { buildFollowUpMessages } from "../src/follow-up.js";
 
 const XI_PACKAGE_URL = new URL("../personas/fallback/xi.json", import.meta.url);
@@ -41,17 +42,22 @@ function withPackage(packageName) {
 test("default persona is the workspace Xi package, not a copied prompt", async () => {
   const pkg = JSON.parse(await readFile(XI_PACKAGE_URL, "utf8"));
   assert.equal(DEFAULT_PERSONA.package, "fallback/xi.json");
-  assert.equal(pkg.name, "汐");
-  assert.equal(DEFAULT_PERSONA.name, pkg.name);
-  assert.equal(DEFAULT_PERSONA.systemPrompt, pkg.systemPrompt);
+  assert.equal(pkg.schemaVersion, 2);
+  assert.equal(pkg.packageId, "xi");
+  assert.equal(pkg.displayName, "汐");
+  assert.equal(DEFAULT_PERSONA.name, pkg.displayName);
+  assert.equal(DEFAULT_PERSONA.systemPrompt, assembleSystemPrompt(pkg.sections));
   assert.deepEqual(DEFAULT_PERSONA.preferences, pkg.preferences);
   assert.deepEqual(DEFAULT_PERSONA.opinions, pkg.opinions);
+  assert.equal(DEFAULT_PERSONA.studio.packageId, "xi");
+  assert.equal(assembleSystemPrompt(DEFAULT_PERSONA.studio.sections), DEFAULT_PERSONA.systemPrompt);
+  assert.deepEqual(DEFAULT_PERSONA.implementation, pkg.implementation);
   assert.equal(defaultConfig.persona.name, "汐");
   assert.equal(defaultConfig.persona.package, "");
   assert.deepEqual(defaultConfig.persona.overrides, {});
   assert.equal(defaultConfig.ai.systemPrompt, DEFAULT_PERSONA.systemPrompt);
-  assert.ok(pkg.systemPrompt.length > 2000);
-  assert.ok(pkg.systemPrompt.length <= 20000);
+  assert.ok(DEFAULT_PERSONA.systemPrompt.length > 2000);
+  assert.ok(DEFAULT_PERSONA.systemPrompt.length <= 20000);
 });
 
 test("builtin fallback and explicit package resolve to the same Xi content", async () => {
@@ -60,7 +66,9 @@ test("builtin fallback and explicit package resolve to the same Xi content", asy
   assert.equal(builtin.fallback, false);
   assert.equal(builtin.name, "汐");
   assert.equal(builtin.systemPrompt, DEFAULT_PERSONA.systemPrompt);
-  assert.equal(builtin.firstContactTemplates, null);
+  assert.equal(builtin.firstContactTemplates.friend.length, 3);
+  assert.equal(builtin.goodnightTemplates.length, 4);
+  assert.equal(builtin.studio.packageId, "xi");
 
   const packaged = await loadPersonaSnapshot({
     config: withPackage("fallback/xi.json"),
@@ -72,6 +80,10 @@ test("builtin fallback and explicit package resolve to the same Xi content", asy
   assert.equal(packaged.firstContactTemplates.friend.length, 3);
   assert.equal(packaged.firstContactTemplates.group.length, 3);
   assert.equal(packaged.goodnightTemplates.length, 4);
+  assert.deepEqual(builtin.studio, packaged.studio);
+  assert.deepEqual(builtin.expression, packaged.expression);
+  assert.deepEqual(builtin.implementation, packaged.implementation);
+  assert.deepEqual(builtin.nonProcedural, packaged.nonProcedural);
 });
 
 test("Xi runtime projection keeps normative anchors and stays bounded", () => {
@@ -96,7 +108,7 @@ test("Xi runtime projection keeps normative anchors and stays bounded", () => {
     "第一人称视角不等于 FPS",
     "关系是渐进、连续的",
     "不写括号动作",
-    "不把任何示例回复当成必须逐字使用的台词",
+    "不逐字复制",
     "你不能把想象、偏好、模型生成或未成功执行的操作说成实际经历",
   ];
   for (const anchor of anchors) {
@@ -104,6 +116,7 @@ test("Xi runtime projection keeps normative anchors and stays bounded", () => {
   }
   assert.equal(prompt.includes("17 岁"), false);
   assert.equal(prompt.includes("你是 Alice"), false);
+  assert.equal(prompt.includes("明确避免："), false);
   assert.equal(defaultConfig.persona.preferences.length, 8);
   assert.equal(defaultConfig.persona.opinions.length, 8);
   for (const item of [

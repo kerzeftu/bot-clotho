@@ -9,7 +9,7 @@
 - **未知项保持未知**：草稿初始字段全部为 `decision: "unknown"`、`origin: "missing"`、`value: null`，不补默认人格或默认行为值。只有 `decision: "accepted"` 的字段进入发布包；未接受字段在展示/差异中按未知处理，行为字段有效值显示 `unspecified`。
 - **逐字段审阅**：每字段记录 `origin`（`explicit` / `inferred` / `missing` / `conflict` / `user`）、`refs`（素材引用与引文）、`uncertainty`、`locked`、`decision`（`pending` / `accepted` / `rejected` / `unknown`）与 `affects`。自动补丁不能覆盖已锁定字段；高不确定性推断可批量丢弃，手工字段不受影响。
 - **框架控制字段不进入人格包**：`permissions`、`budget`、`scripts`、`bindings`、`memory`、`tools` 等禁止字段在 v2 校验中始终拒绝。工具权限、预算、身份归属、来源/权限校验仍由框架其他模块控制。
-- **不改变默认人格**：`personas/fallback/xi.json`、`default-persona.js`、默认汐/Alice 内容与选择逻辑未改动；现有 v1 人格包继续可用。
+- **默认人格与旧包兼容**：默认汐现由 `personas/fallback/xi.json` 的 v2 包提供，并通过 `default-persona.js` 供配置与 loader 使用；现有 v1 自定义人格包与显式 Alice 回退继续可用。
 - **无外发**：本层代码没有网络/模型/OneBot 调用；关闭能力门或操作草稿时不产生外发。
 - **复制不带绑定/记忆/草稿/运行数据**：`copyPersona` 只复制当前已发布人格包定义，生成新 `personaId`、新 `packageId` 与修订 1；不复制账号绑定、会话路由、草稿、素材、记忆或演化数据。
 

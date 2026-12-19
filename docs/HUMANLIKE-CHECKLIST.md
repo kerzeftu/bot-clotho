@@ -31,7 +31,7 @@
 
 ## 当前人格差异化表达
 
-- 人格包 v2 可选 `expression.length/omission/punctuation/explanation` 字段，经过 studio 校验、草稿/审核/发布快照、loader/runtime 回合冻结；缺失时保持旧包行为。示例包为 `personas/packages/xi-v2.json`，不启用则仍使用默认回退。
+- 人格包 v2 可选 `expression.length/omission/punctuation/explanation` 字段，经过 studio 校验、草稿/审核/发布快照、loader/runtime 回合冻结；缺失时保持旧包行为。默认汐包 `personas/fallback/xi.json` 已提供这些字段。
 - 回合策略由 `src/conversation-style.js` 纯计算合成：人格字段优先，其次行为倾向，再结合情绪、关系、群聊与消息形态；安全上下文只收紧表达，不改变权限或受众。
 - 审校 agent 只在 `chat.qualityMode=review` 时提供可选表达指导；默认 `cost` 不增加调用。指导可以建议语义单元、留白和自然停顿，但不能改写正文、补事实或统一删句号。
 - gateway 只消费可信投递形态：优先语义单元，无法安全判断时回退到已有自然边界或单条；受 `maxUnits`、安全否决、unknown/取消/真实 sent 契约约束。

@@ -831,20 +831,23 @@ test("manager 覆盖只允许行为倾向；能力门关闭时倾向为 0 且零
   assert.equal(fallback.displayName, "倾向汐");
 });
 
-test("loader 支持 v2 人格包与旧 v1 包，拒绝框架字段并回退默认汐，默认内容不变", async (t) => {
+test("loader 支持 v2 默认人格包与旧 v1 包，拒绝框架字段并回退默认汐", async (t) => {
   const c = await openCase(t);
   const personasDir = path.join(c.dir, "personas");
   mkdirSync(personasDir, { recursive: true });
 
   assert.equal(DEFAULT_PERSONA.name, "汐");
 
-  // 仍可从正式 fallback 包读取默认汐，未改内容。
+  // 默认汐使用正式 fallback 路径与 v2 元数据。
   const defaultSnapshot = await loadPersonaSnapshot({
     config: { persona: { package: "fallback/xi.json" } },
   });
   assert.equal(defaultSnapshot.name, "汐");
   assert.equal(defaultSnapshot.source, "package");
-  assert.equal(defaultSnapshot.studio, null);
+  assert.equal(defaultSnapshot.studio.schemaVersion, 2);
+  assert.equal(defaultSnapshot.studio.packageId, "xi");
+  assert.equal(defaultSnapshot.studio.revision, 3);
+  assert.equal(defaultSnapshot.implementation.global, "mixed");
 
   // v2 包：未知字段忽略并给出警告；行为/分段进入 studio 元数据。
   writeFileSync(
@@ -954,12 +957,14 @@ test("loader 支持 v2 人格包与旧 v1 包，拒绝框架字段并回退默�
   assert.equal(badVersion.fallback, true);
   assert.equal(badVersion.name, "汐");
 
-  // 确认未修改默认包正文：fallback/xi.json 仍是 v1 纯数据包。
+  // 默认汐固定使用无版本后缀的 fallback 路径；通用 v1 包仍按上面的用例兼容。
   const xiText = readFileSync(
     path.join(REPO_ROOT, "personas", "fallback", "xi.json"),
     "utf8",
   );
   const xi = JSON.parse(xiText);
-  assert.equal(xi.name, "汐");
-  assert.equal(Object.hasOwn(xi, "schemaVersion"), false);
+  assert.equal(xi.schemaVersion, 2);
+  assert.equal(xi.packageId, "xi");
+  assert.equal(xi.displayName, "汐");
+  assert.equal(Object.hasOwn(xi, "systemPrompt"), false);
 });
