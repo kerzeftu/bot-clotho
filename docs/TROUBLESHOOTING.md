@@ -50,7 +50,7 @@ ASR只接受当前支持的可信PCM WAV≤60秒，其他编码会诚实降级�
 - 已采集却没回复：collection不等于interaction，可能被名单、群互动、暂停、作息、预算或动作槽限制；不要为补回复重造用户事实。
 - 发送中取消仍收到消息：真实transport已开始必须等settle；只有sent进入assistant历史，unknown不盲重试。
 - 旧JSON没变：SQLite已是主权威，不靠删除store/画像JSON重置；不要只删main.sqlite或某个年度库来“清空”。
-- 回访未按旧AI时间发送：当前为本地解析与创建时固定TTL，错过/过期不循环问AI改时间。新增初见/群参与/晚安默认关闭，需明确启用和合法条件。
+- 回访未按旧AI时间发送：当前为本地固定窗口与创建时 TTL，过期后不再循环询问 AI 或延长。新增初见/群参与/晚安默认关闭，需明确启用和合法条件。
 - 表情不可读：核对可信资源ID、原route/public权限、当前来源与文件存在性；不把旧无来源素材自动改public，也不批量迁入新资源库。
 
 ## 备份、验证与恢复
@@ -218,7 +218,7 @@ Client network socket disconnected before secure TLS connection was established
 - 检查 AI 返回的 `followup_minutes` 是否合理。
 - 检查 `followUp.minMinutes`（至少 5）和 `maxMinutes`。
 - 夜间顺延受 `followUp.quietHours` 和 `followUp.timezone` 控制。
-- AI 没返回有效分钟数时不会使用默认值，而是标记 `needs_time`，后台立即带最近 20 条上下文重选，最多 3 次；请求失败或仍不合法则本次跳过。
+- AI 没返回有效分钟数时不会使用默认值，本地标记 `skipped`，不会再调用第二个 AI 重选；旧 `needs_time`/`resolving` 记录在启动或读取时本地过期。
 
 ## 主动回访一直重试
 
@@ -229,7 +229,7 @@ Client network socket disconnected before secure TLS connection was established
 - 机器人是否暂停、演示模式或没有 AI Key。
 - 模型生成是否超时/返回空文本。
 - 发送是否被策略或适配器拒绝。
-- 到期检查/生成/发送失败会按 `followUp.retryDelayMinutes` 重试，最多 3 次，之后标记 `skipped`。
+- 生成/发送失败会按 `followUp.retryDelayMinutes` 重试；固定窗口到期或达到重试上限后标记 `expired`/`skipped`。
 
 ## 用户回来了还收到回访
 
@@ -257,9 +257,9 @@ Client network socket disconnected before secure TLS connection was established
 - `chatExit.enabled` 和 `chatExit.idleMinutes`；默认 10 分钟。
 - 计时从 Alice 最后一条消息成功发送后开始；发送失败不会开始计时。
 - 用户发来新消息会重置计时和连续未回复次数。
-- `data/chat-activity.json` 是否有该私聊的 `idleDeadline`，以及 `data/chat-state.json` 是否出现 `needs_time`。
+- `data/chat-activity.json` 是否有该私聊的 `idleDeadline`，以及 `data/chat-state.json` 是否误留 `needs_time` 旧记录（读取时会本地过期，不再询问模型）。
 - 回访仍要求 OneBot 私聊、AI Key、未暂停；官方 QQ 只标记终止，不安排回访。
-- 连续多次未回复时，回访时间由 AI 判断是否延长，可能比第一次更晚。
+- 回访时间在终止时一次定好，连续多次未回复不会在到期前二次询问 AI 或延长；安静时段只在创建时顺延一次。
 
 ## 晚安表情没有触发终止
 

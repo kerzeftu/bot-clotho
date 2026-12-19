@@ -834,7 +834,7 @@ node --check public/app.js
 - `test/read-engine.test.js`：假模型捕获实际 messages，验证群聊不含私聊历史/记忆、群 recall 不返回私聊记忆。
 - `test/chat-exit.test.js`：私聊结束判断、表情包晚安终止、状态隔离/恢复、v1→v2 迁移、群聊/本机跳过、终止后下一条恢复。
 - `test/chat-activity.test.js`：用户/Alice 活动时间、10 分钟空闲截止、连续未回复计数、空闲终止只标记本地跳过、不请求回访时间。
-- `test/follow-up.test.js`：保留的本地回访契约（取消、链路、提示词边界）；已删除的时间解析/发送前 check AI 旧用例显式 skip。
+- `test/follow-up.test.js`：本地回访契约（创建时固定窗口、终止与计时；生成覆盖；结构化可见状态隔离；用户消息取消；无效生成/连续失败有界重试；提示词和频道边界）。已删除的时间解析/发送前独立 AI 检查旧用例不再 skip，按当前契约重写。
 - `test/follow-up-window.test.js`：创建时安静顺延一次、固定窗口过期不续命、旧 needs_time/sending 本地恢复、sent 才写 assistant-only/noteBot、unknown 不重发、来源撤回取消、ScenarioScheduler 唯一 tick owner 与失败隔离。
 - `test/delivery.test.js`：延迟公式、简单/慢节奏、纯文本两段计划、代码/URL/动作排除、可取消队列等待、partial 提交和失败恢复。
 - `test/message-batcher.test.js`：语义等待、输入硬上限、ACK 补充、abort 后顺序、未提交补充清理、连续消息合并、重复 ID、生成中打断、发送边界和停止清理。
@@ -960,7 +960,7 @@ node --check public/app.js
 - 启动补发只发 1 条，忽略安静时段；正常运行中的安静时段仍顺延，修改时不要混淆这两个分支。
 - 天气/时间：`src/weather.js` 的 `fetchNanjingWeather`、`buildEnvironmentContext`；默认南京 Open-Meteo，无需 Key。
 - 提示词要求自然融入时间/天气，不要机械播报；天气失败仍发布，不编造天气。
-- 回访同步：`src/follow-up.js` 的 `onTick` 和 `src/index.js` 接线。
+- 回访同步：`src/follow-up.js` 的 `tick` 和 `src/index.js` 的场景调度接线；生产环境由 ScenarioScheduler 统一驱动。
 - 修改后运行 `test/autonomy.test.js`、`test/weather.test.js`、`test/follow-up.test.js`，重启 Alice，并检查网页“定时空间”的下一次时间和 `data/autonomy.json`。
 
 ### 调整打字延迟
@@ -1113,8 +1113,8 @@ robocopy "C:\Projects\alice-qqbot" "C:\Backups\alice-qqbot-YYYYMMDD-HHMMSS" /E /
 | 下一条消息没有恢复 | 检查私聊消息处理前是否调用了 `chatExit.clear(event)`，以及状态文件是否可写。 |
 | 聊天状态文件损坏 | 文件会被重命名为 `chat-state.corrupt-*.json` 并重新开始；可从备份恢复或忽略。 |
 | 终止后没有主动回访 | 检查 `followUp.enabled`、OneBot 是否 ready、暂停/演示模式、允许名单、`followUpAt` 是否已到、`chat-state.json` 状态是否为 scheduled。 |
-| 回访时间不对 | 检查 AI 返回的 `followup_minutes`、`followUp.minMinutes/maxMinutes` 夹取、安静时段和时区。 |
-| 回访一直重试 | 检查 OneBot 连接、暂停、AI Key、模型检查和生成错误；失败按 `retryDelayMinutes` 重试，最多 3 次后标记 `skipped`。 |
+| 回访时间不对 | 检查 ChatExit 给出的 `followup_minutes`、`followUp.minMinutes/maxMinutes` 校验、安静时段顺延和时区。 |
+| 回访一直重试 | 检查 OneBot 连接、暂停、AI Key、生成错误、来源快照和发送结果；失败按 `retryDelayMinutes` 重试，固定窗口到期或达到重试上限后跳过。 |
 | 用户回来了还收到回访 | 确认新消息进入 Engine 时执行了 `chatExit.clear(event)`；如果是在回访生成/发送过程中回来，存在很小的竞态窗口。 |
 | 回访消息重复 | 检查 `claimFollowUp` 原子状态切换和 `followUpStatus` 是否为 scheduled；进程中断后 `sending` 会恢复为 scheduled。 |
 | 回访没有上下文 | 检查 `entry.conversationKey` 是否正确、`store.history()` 是否包含终止用户消息、回访提示词是否读取了最近 8 条。 |
@@ -1179,9 +1179,9 @@ robocopy "C:\Projects\alice-qqbot" "C:\Backups\alice-qqbot-YYYYMMDD-HHMMSS" /E /
 - 用户发来表情时优先回表情，但仍由模型决定是否真的调用 `send_sticker`。
 - 官方 QQ 私聊无法发图片，终止时只能沉默。
 - 收尾表情依赖表情库标签匹配 mood，标签不丰富时可能不够应景并回退到任意一张。
-- 主动回访仅 OneBot 私聊；每次终止只回访一次，连续空闲终止会分别安排，AI 可决定延长。
-- 回访离线/暂停/失败按 `retryDelayMinutes` 重试，最多 3 次后标记 `skipped`；不会无限补发很久以前的问候。
-- 回访到期前先做独立 AI 检查；检查/生成失败会重试，结果不合法或已过时会跳过。
+- 主动回访仅 OneBot 私聊；每次终止只回访一次。回访时间在终止时由 ChatExit 给出并受 min/max 约束，创建后固定，不再在到期前二次询问 AI 或延长。
+- 回访离线/暂停/失败按 `retryDelayMinutes` 重试，固定窗口到期或达到重试上限后标记 `skipped`/`expired`；不会无限补发很久以前的问候。
+- 回访不再有发送前的独立 AI 检查；生成正文失败、用户消息取消、来源撤回或窗口过期都会阻止发送。
 - 用户如果在回访生成或发送的极短窗口内发消息，仍可能收到正在途中的回访。
 - 历史记录不保存 `reasoning_content`；跨用户轮次的工具调用可能需要扩展。
 - 表情审核使用全局思考强度；高 effort 会增加延迟和成本。

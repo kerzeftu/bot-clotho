@@ -33,7 +33,7 @@ Windows 启动顺序：先 `start-onebot.bat`，再 `start.bat`。控制台令�
 
 ## 当前关键事实
 
-- 当前阶段0–8代码与约定隔离验收完成；见[阶段8](docs/STAGE-8.md)。修前唯一全量818/800通过/2失败/16旧跳过，定向修后38通过与11语法0，未重跑全量；正式账号/浏览器/部署未验证，不把子集当全量或上线证明。
+- 当前阶段0–8代码与约定隔离验收完成；见[阶段8](docs/STAGE-8.md)。2026-12-19 全量 `npm test` 1198 项全部通过（0 失败、0 跳过），`npm run check` 通过；正式账号/浏览器/部署未验证，不把子集当全量或上线证明。
 - 默认人格为汐（内容权威 `personas/fallback/xi.json`，经 `src/persona/default-persona.js` 供 config 与 loader 共用）；Alice 可用 `persona.package="fallback/alice.json"` 显式选回。[persona loader](src/persona/loader.js)按fallback→包→显式覆盖生成当前轮快照，用户偏好/边界仍受来源权限限制。
 - 新配置默认汐；读取 `data/config.json` 时仅当人格相关字段全部严格匹配旧 Alice 指纹才一次性迁移，任一人格字段/包/覆盖被自定义或未知旧措辞都保留。迁移只在内存生效，下次 CAS 保存才落盘；历史、记忆、关系与内部 `alice` 键不迁移。
 - 产品默认模型为`deepseek-flash`，`ai.reasoningEffort`按产品配置校验；开发子代理则仅原生DeepSeek Flash `max`，不以提示词冒充路由生效。
