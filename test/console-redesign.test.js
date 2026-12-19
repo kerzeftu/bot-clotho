@@ -1604,3 +1604,131 @@ test("Ctrl+K command palette opens, filters commands and config fields, navigate
   await env.dispatchWindowKeydown({ key: "Escape" });
   assert.equal(env.nodes.get("#commandPaletteDialog").open, false);
 });
+
+// ---------- 9f. Fuzzy settings search & gateway expression limits ----------
+
+test("settings search and command palette tolerate Chinese near spellings, technical-key typos and cross-field terms", async () => {
+  const env = await bootHarness({
+    label: "fuzzy-settings-search",
+    hash: "#/config/model",
+    fetchHandler: async (url) => {
+      if (url === "/api/settings") {
+        return jsonResponse({ ok: true, version: 1, config: baseConfig() });
+      }
+      return jsonResponse({ ok: true });
+    },
+  });
+  const searchSettings = async (query) => {
+    env.nodes.get("#settingsSearch").value = query;
+    await env.fire("#settingsSearch", "input");
+    return env.nodes.get("#settingsSearchResults");
+  };
+
+  let results = await searchSettings("表达单元");
+  assert.equal(results.hidden, false);
+  const labels = results.children.map((child) => flattenText(child)).join(" | ");
+  assert.match(labels, /单轮表达单元上限/);
+  assert.match(labels, /gateway\.maxUnits/);
+
+  results = await searchSettings("回复随机毒");
+  assert.match(
+    results.children.map((child) => flattenText(child)).join(" | "),
+    /回复随机度/,
+    "a one-character typo should still find the temperature field",
+  );
+
+  results = await searchSettings("ai 模型");
+  assert.match(
+    results.children.map((child) => flattenText(child)).join(" | "),
+    /ai\.model/,
+    "terms spread over label, path and section should combine",
+  );
+
+  results = await searchSettings("ai.modle");
+  assert.match(
+    results.children.map((child) => flattenText(child)).join(" | "),
+    /ai\.model/,
+    "a technical key typo should still match the model field",
+  );
+
+  results = await searchSettings("zzzzzzzz");
+  assert.match(flattenText(results.children[0]), /没有匹配/);
+
+  results = await searchSettings("！！！");
+  assert.equal(results.hidden, true);
+  assert.equal(results.children.length, 0, "punctuation-only queries clear the result list");
+
+  // Clicking a fuzzy result routes through the field's purpose and hides the panel.
+  results = await searchSettings("表达单元");
+  await env.fire(results.children[0], "click");
+  await env.fireHash();
+  assert.equal(env.windowStub.location.hash, "#/config/interaction");
+  assert.equal(env.nodes.get("#settingsSearchResults").hidden, true);
+
+  // The Ctrl+K palette shares the same fuzzy matcher for fields.
+  await env.dispatchWindowKeydown({ ctrlKey: true, key: "k" });
+  env.nodes.get("#commandPaletteInput").value = "ai.modle";
+  await env.fire("#commandPaletteInput", "input");
+  const paletteText = env.nodes
+    .get("#commandPaletteList")
+    .children.map((child) => flattenText(child))
+    .join(" | ");
+  assert.match(paletteText, /ai\.model/);
+
+  env.nodes.get("#commandPaletteInput").value = "！！！";
+  await env.fire("#commandPaletteInput", "input");
+  assert.equal(
+    env.nodes.get("#commandPaletteList").children.length,
+    CONSOLE_COMMANDS.length,
+    "punctuation-only palette queries fall back to the plain command list",
+  );
+  await env.dispatchWindowKeydown({ key: "Escape" });
+});
+
+test("gateway expression limits are editable, searchable, reviewed and saved through the existing draft flow", async () => {
+  const config = baseConfig();
+  config.gateway = { ...config.gateway, maxUnits: 3, typoProbability: 0.02 };
+  let saveBody = null;
+  const env = await bootHarness({
+    label: "gateway-settings-draft",
+    hash: "#/config/interaction",
+    fetchHandler: async (url, init) => {
+      if (url === "/api/settings" && init.method === "GET") {
+        return jsonResponse({ ok: true, version: 1, config });
+      }
+      if (url === "/api/settings" && init.method === "PATCH") {
+        saveBody = JSON.parse(init.body);
+        return jsonResponse({
+          ok: true,
+          version: 2,
+          config: {
+            ...config,
+            gateway: { ...config.gateway, ...(saveBody.patch.gateway ?? {}) },
+          },
+        });
+      }
+      return jsonResponse({ ok: true });
+    },
+  });
+
+  assert.equal(env.nodes.get("#gatewayMaxUnits").value, "3");
+  assert.equal(env.nodes.get("#gatewayTypoProbability").value, "0.02");
+
+  env.nodes.get("#gatewayMaxUnits").value = "5";
+  env.nodes.get("#gatewayTypoProbability").value = "0.04";
+  await env.fire("#configForm", "input");
+  assert.equal(env.nodes.get("#draftActionBar").hidden, false);
+  assert.match(env.nodes.get("#draftBarText").textContent, /2 项未保存配置变更/);
+
+  await env.fire("#draftBarReviewButton", "click");
+  await env.fireHash();
+  const diffText = flattenText(env.nodes.get("#reviewDiff"));
+  assert.match(diffText, /单轮表达单元上限/);
+  assert.match(diffText, /轻微错字概率/);
+
+  await env.fire("#configForm", "submit");
+  await env.tick(80);
+  assert.ok(saveBody, "submitting the reviewed config must issue a PATCH");
+  assert.equal(saveBody.expectedVersion, 1);
+  assert.deepEqual(saveBody.patch.gateway, { maxUnits: 5, typoProbability: 0.04 });
+});

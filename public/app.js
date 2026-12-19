@@ -275,6 +275,8 @@ const elements = {
   webSearchMaxResults: document.querySelector("#webSearchMaxResults"),
   webSearchMaxContentChars: document.querySelector("#webSearchMaxContentChars"),
   maxToolCallsPerTurn: document.querySelector("#maxToolCallsPerTurn"),
+  gatewayMaxUnits: document.querySelector("#gatewayMaxUnits"),
+  gatewayTypoProbability: document.querySelector("#gatewayTypoProbability"),
   inputDelayMs: document.querySelector("#inputDelayMs"),
   replyDelayEnabled: document.querySelector("#replyDelayEnabled"),
   replyDelayTypingIndicator: document.querySelector("#replyDelayTypingIndicator"),
@@ -1502,6 +1504,12 @@ function fillConfigForm(config) {
   elements.maxToolCallsPerTurn.value = String(
     firstDefined(readPath(config, "maxToolCallsPerTurn"), 6) ?? "",
   );
+  elements.gatewayMaxUnits.value = String(
+    firstDefined(readPath(config, "gateway.maxUnits"), 4) ?? "",
+  );
+  elements.gatewayTypoProbability.value = String(
+    firstDefined(readPath(config, "gateway.typoProbability"), 0) ?? "",
+  );
   elements.replyDelayEnabled.checked = readPath(config, "replyDelay.enabled") !== false;
   elements.replyDelayTypingIndicator.checked =
     readPath(config, "replyDelay.typingIndicator") !== false;
@@ -2323,6 +2331,10 @@ function collectConfigPatch() {
     demo: elements.demoMode.checked,
     inputDelayMs: numberValue(elements.inputDelayMs),
     maxToolCallsPerTurn: numberValue(elements.maxToolCallsPerTurn),
+    gateway: {
+      maxUnits: numberValue(elements.gatewayMaxUnits),
+      typoProbability: numberValue(elements.gatewayTypoProbability),
+    },
     persona: { name: elements.personaName.value.trim() },
     ai,
     stickers: {
@@ -2634,6 +2646,8 @@ const SETTINGS_FIELD_INDEX = [
   ["webSearch.maxResults", "webSearchMaxResults", "搜索结果条数", "model"],
   ["webSearch.maxContentChars", "webSearchMaxContentChars", "单页正文上限", "model"],
   ["maxToolCallsPerTurn", "maxToolCallsPerTurn", "每轮最多工具调用", "model"],
+  ["gateway.maxUnits", "gatewayMaxUnits", "单轮表达单元上限", "auto"],
+  ["gateway.typoProbability", "gatewayTypoProbability", "轻微错字概率", "auto"],
   ["memory.enabled", "memoryEnabled", "启用长期记忆", "auto"],
   ["memory.autoExtract", "memoryAutoExtract", "自动提取记忆", "auto"],
   ["memory.minImportance", "memoryMinImportance", "最低重要度", "auto"],
@@ -2769,6 +2783,7 @@ function purposeForConfigPath(path) {
     return "space";
   }
   if (
+    key.startsWith("gateway.") ||
     key.startsWith("policy.") ||
     key.startsWith("memory.") ||
     key.startsWith("stickers.") ||
@@ -2830,25 +2845,174 @@ function activateSettingsSearchResult(item) {
   navigateAndFocus(target, `#${item.id}`, { openAdvanced, announce: true });
 }
 
+function normalizeSearchText(value) {
+  return String(value ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function isSubsequence(needle, haystack) {
+  if (!needle) return true;
+  let cursor = 0;
+  for (const char of haystack) {
+    if (char === needle[cursor]) cursor += 1;
+    if (cursor === needle.length) return true;
+  }
+  return false;
+}
+
+function boundedEditDistance(left, right, limit = 2) {
+  if (left === right) return 0;
+  if (!left || !right) return Math.max(left.length, right.length);
+  if (Math.abs(left.length - right.length) > limit) return limit + 1;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= left.length; row += 1) {
+    const current = [row];
+    let rowMinimum = current[0];
+    for (let column = 1; column <= right.length; column += 1) {
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1;
+      const value = Math.min(
+        previous[column] + 1,
+        current[column - 1] + 1,
+        previous[column - 1] + cost,
+      );
+      current[column] = value;
+      rowMinimum = Math.min(rowMinimum, value);
+    }
+    if (rowMinimum > limit) return limit + 1;
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+function approximateSubstringScore(query, field, limit = 2) {
+  if (query.length < 2 || field.length < query.length) return null;
+  let best = null;
+  const minSize = query.length >= 3 ? Math.max(2, query.length - limit) : query.length;
+  const maxSize = Math.min(field.length, query.length + limit);
+  for (let size = minSize; size <= maxSize; size += 1) {
+    for (let start = 0; start + size <= field.length; start += 1) {
+      const distance = boundedEditDistance(
+        query,
+        field.slice(start, start + size),
+        limit,
+      );
+      if (distance > limit) continue;
+      const score = 620 - distance * 110 - Math.min(start, 30);
+      best = best === null ? score : Math.max(best, score);
+    }
+  }
+  return best;
+}
+
+function fuzzyFieldScore(query, field) {
+  const normalizedQuery = normalizeSearchText(query);
+  const normalizedField = normalizeSearchText(field);
+  if (!normalizedQuery || !normalizedField) return null;
+  const queryCompact = normalizedQuery.replace(/\s+/g, "");
+  const fieldCompact = normalizedField.replace(/\s+/g, "");
+  if (fieldCompact === queryCompact) return 1200;
+  if (fieldCompact.startsWith(queryCompact)) return 1060;
+  const directIndex = fieldCompact.indexOf(queryCompact);
+  if (directIndex >= 0) return 980 - Math.min(directIndex, 80);
+
+  let best = null;
+  if (queryCompact.length >= 2 && isSubsequence(queryCompact, fieldCompact)) {
+    best = 820 - Math.min(fieldCompact.length - queryCompact.length, 80);
+  }
+  const approximate = approximateSubstringScore(queryCompact, fieldCompact, 2);
+  if (approximate !== null) best = best === null ? approximate : Math.max(best, approximate);
+
+  const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  const fieldTokens = normalizedField.split(/\s+/).filter(Boolean);
+  let total = 0;
+  let matchedAllTokens = true;
+  for (const queryToken of queryTokens) {
+    let tokenBest = null;
+    for (const fieldToken of fieldTokens) {
+      if (fieldToken === queryToken) tokenBest = Math.max(tokenBest ?? 0, 900);
+      else if (fieldToken.startsWith(queryToken)) tokenBest = Math.max(tokenBest ?? 0, 760);
+      else if (fieldToken.includes(queryToken)) tokenBest = Math.max(tokenBest ?? 0, 680);
+      else if (isSubsequence(queryToken, fieldToken)) tokenBest = Math.max(tokenBest ?? 0, 560);
+      else {
+        const distance = boundedEditDistance(queryToken, fieldToken, 2);
+        if (distance <= 2) tokenBest = Math.max(tokenBest ?? 0, 500 - distance * 90);
+      }
+    }
+    if (tokenBest === null) {
+      matchedAllTokens = false;
+      break;
+    }
+    total += tokenBest;
+  }
+  if (matchedAllTokens) {
+    const tokenScore = 360 + (total / Math.max(queryTokens.length, 1)) * 0.6;
+    best = best === null ? tokenScore : Math.max(best, tokenScore);
+  }
+  return best;
+}
+
+function fuzzySearchScore(query, fields) {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return 0;
+  let best = null;
+  for (const [index, field] of fields.entries()) {
+    const score = fuzzyFieldScore(normalizedQuery, field);
+    if (score !== null) {
+      const weighted = score - index * 18;
+      best = best === null ? weighted : Math.max(best, weighted);
+    }
+  }
+  const combined = fields
+    .map((field) => normalizeSearchText(field))
+    .filter(Boolean)
+    .join(" ");
+  if (combined) {
+    const combinedScore = fuzzyFieldScore(normalizedQuery, combined);
+    if (combinedScore !== null) {
+      const weighted = combinedScore - 30;
+      best = best === null ? weighted : Math.max(best, weighted);
+    }
+  }
+  return best;
+}
+
+function rankedSearch(query, items, fieldsFor) {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return items.map((item, index) => ({ item, score: 0, index }));
+  return items
+    .map((item, index) => ({
+      item,
+      score: fuzzySearchScore(normalizedQuery, fieldsFor(item)),
+      index,
+    }))
+    .filter((entry) => entry.score !== null)
+    .sort((left, right) => right.score - left.score || left.index - right.index);
+}
+
 function renderSettingsSearch(query) {
   const container = elements.settingsSearchResults;
   if (!container) return;
   container.replaceChildren();
-  const text = String(query ?? "").trim().toLowerCase();
-  if (!text) {
+  const text = String(query ?? "").trim();
+  if (!normalizeSearchText(text)) {
     container.hidden = true;
     return;
   }
   container.hidden = false;
-  const matches = SETTINGS_FIELD_INDEX.filter(
-    (item) =>
-      item[0].toLowerCase().includes(text) ||
-      item[2].toLowerCase().includes(text),
-  ).slice(0, 12);
+  const matches = rankedSearch(text, SETTINGS_FIELD_INDEX, (item) => [
+    item[2],
+    item[0],
+    purposeLabel(purposeForConfigPath(item[0])),
+  ])
+    .slice(0, 12)
+    .map((entry) => entry.item);
   if (!matches.length) {
     const empty = document.createElement("span");
     empty.className = "field-note";
-    empty.textContent = `没有匹配“${query}”的字段；试试中文用途或技术键的一部分。`;
+    empty.textContent = `没有匹配“${query}”的字段；试试中文用途、技术键或近似拼写。`;
     container.append(empty);
     return;
   }
@@ -6541,12 +6705,13 @@ function renderOnboarding() {
 }
 
 function buildCommandPaletteItems(query) {
-  const text = String(query ?? "").trim().toLowerCase();
-  const navMatches = CONSOLE_COMMANDS.filter((item) => {
-    if (!text) return true;
-    const haystack = `${item.label} ${item.section} ${item.keywords ?? ""} ${item.route}`.toLowerCase();
-    return haystack.includes(text);
-  }).map((item) => ({
+  const text = String(query ?? "").trim();
+  const navMatches = rankedSearch(text, CONSOLE_COMMANDS, (item) => [
+    item.label,
+    item.keywords ?? "",
+    item.section,
+    item.route,
+  ]).map(({ item }) => ({
     id: item.id,
     label: item.label,
     sublabel: item.route,
@@ -6555,15 +6720,15 @@ function buildCommandPaletteItems(query) {
     focusSelector: item.focusSelector || "",
   }));
 
-  if (!text) return navMatches;
+  if (!normalizeSearchText(text)) return navMatches;
 
-  const fieldMatches = SETTINGS_FIELD_INDEX.filter(
-    (entry) =>
-      entry[0].toLowerCase().includes(text) ||
-      entry[2].toLowerCase().includes(text),
-  )
+  const fieldMatches = rankedSearch(text, SETTINGS_FIELD_INDEX, (entry) => [
+    entry[2],
+    entry[0],
+    purposeLabel(purposeForConfigPath(entry[0])),
+  ])
     .slice(0, 12)
-    .map((entry) => ({
+    .map(({ item: entry }) => ({
       id: `field-${entry[1]}`,
       label: entry[2],
       sublabel: entry[0],

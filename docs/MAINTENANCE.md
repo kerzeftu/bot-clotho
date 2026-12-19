@@ -23,7 +23,7 @@ npm run setup
 
 ## 当前指南：配置与调试
 
-本地应用式七工作区控制台（日常工作：总览 `#/home` / 连接 `#/connections` / 活动 `#/activity` / 对象与记忆 `#/objects`；配置与内容：配置 `#/config/*` / 空间与表情 `#/tools/*`；低频维护：维护 `#/maintenance/*`；已移除旧九视图隐藏容器，支持 `Ctrl+K` / `⌘K` 命令面板与旧 hash 自动重定向，详见[控制台重设计说明](CONSOLE-REDESIGN.md)）是管理面，**不是本机聊天客户端**。普通配置在「配置」各分栏与「连接 → 连接配置」（`#/connections/config`）共用同一份内存草稿，经底部常驻草稿条或「配置 → 核对并保存」（`#/config/review`）统一审阅，通过 `GET /api/settings` 读取当前版本，再 `PATCH /api/settings` 提交 `{expectedVersion, patch}`；比较在持久保存队列内完成。409意味着版本过期：刷新并由人按字段合并，不静默覆盖。字段类型、默认值、范围、secret标记与生效时机以当前metadata和 `src/config.js` 为准，早期配置表不是完整schema。
+本地应用式七工作区控制台（日常工作：总览 `#/home` / 连接 `#/connections` / 活动 `#/activity` / 对象与记忆 `#/objects`；配置与内容：配置 `#/config/*` / 空间与表情 `#/tools/*`；低频维护：维护 `#/maintenance/*`；已移除旧九视图隐藏容器，支持 `Ctrl+K` / `⌘K` 命令面板、设置/命令模糊检索（中文用途、技术键、近似拼写）与旧 hash 自动重定向，详见[控制台重设计说明](CONSOLE-REDESIGN.md)）是管理面，**不是本机聊天客户端**。普通配置在「配置」各分栏与「连接 → 连接配置」（`#/connections/config`）共用同一份内存草稿，经底部常驻草稿条或「配置 → 核对并保存」（`#/config/review`）统一审阅，通过 `GET /api/settings` 读取当前版本，再 `PATCH /api/settings` 提交 `{expectedVersion, patch}`；比较在持久保存队列内完成。409意味着版本过期：刷新并由人按字段合并，不静默覆盖。字段类型、默认值、范围、secret标记与生效时机以当前metadata和 `src/config.js` 为准，早期配置表不是完整schema。
 
 - 空密钥输入保留旧值，公共配置不返回秘密；不要把脱敏配置误当完整凭据备份。
 - 正常配置在debug active/closing期间只读；但侧栏/顶栏全局暂停走 `POST /api/pause`（携带 `expectedVersion`），调试期间仍可一键紧急暂停。排查诊断位于「维护 → 排查与诊断」（`#/maintenance/diagnostics`），临时调试位于「维护 → 临时调试」（`#/maintenance/debug`）。debug开始必须勾选风险确认，更新携带真实session.version；冲突后刷新、不自动重试覆盖。

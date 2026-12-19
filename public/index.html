@@ -893,7 +893,7 @@
               </nav>
               <div class="config-search-box">
                 <label class="sr-only" for="settingsSearch">查找设置</label>
-                <input id="settingsSearch" type="search" autocomplete="off" placeholder="搜设置项或技术键（如 温度、ai.model、白名单）">
+                <input id="settingsSearch" type="search" autocomplete="off" placeholder="搜设置项或技术键（支持模糊匹配，如 温度、ai.model）">
               </div>
             </div>
             <div class="settings-search-results" id="settingsSearchResults" role="status" aria-live="polite" hidden></div>
@@ -1455,6 +1455,21 @@
                       <label class="field">
                         <span>输入前延迟（毫秒）<small class="field-hint">合并连续消息前的等待时长；需重启生效</small></span>
                         <input id="inputDelayMs" name="inputDelayMs" type="number" min="1" max="10000" step="1" inputmode="numeric">
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <fieldset class="settings-group" data-settings-group="auto" data-purpose="interaction">
+                    <legend>表达方式</legend>
+                    <p class="field-note">人格与审校决定回复怎么表达；这里只设安全上限，不会统一语气、改写正文或强制拆条。</p>
+                    <div class="form-grid">
+                      <label class="field">
+                        <span>单轮表达单元上限<small class="field-hint">人格与审校只在这个上限内拆条；1 = 始终单条，范围 1–8</small></span>
+                        <input id="gatewayMaxUnits" name="gatewayMaxUnits" type="number" min="1" max="8" step="1" inputmode="numeric">
+                      </label>
+                      <label class="field">
+                        <span>轻微错字概率<small class="field-hint">0 关闭；仅普通闲聊，范围 0–0.1</small></span>
+                        <input id="gatewayTypoProbability" name="gatewayTypoProbability" type="number" min="0" max="0.1" step="0.01" inputmode="decimal">
                       </label>
                     </div>
                   </fieldset>

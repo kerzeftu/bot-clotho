@@ -51,10 +51,10 @@
 | --- | --- | --- | --- | --- |
 | 基础与模型配置（含演示模式） | 中频配置 | `#/robot/model`（`demoMode` 原在全量设置「显示与运行」组） | **配置 · 基础与模型** `#/config/model` | 本地演示模式开关（`#demoMode`）、AI Base URL / API Key / 模型（默认 `deepseek-flash`）/ 思考强度 / Temperature / 历史条数 / System Prompt、DeepSeek 联网搜索（总开关/Search/Fetch/独立 Key/上限）、每轮工具上限；统一内存草稿 + CAS 保存，密钥不回显 |
 | 人格与人格工作室草稿 | 中频配置（常规）/ 低频高级（工作室草稿） | `#/robot/persona`（旧 `#view-persona`） | **配置 · 人格与草稿** `#/config/persona` | 展示当前生效人格（`GET /api/console/persona`，含包回退与警告）、编辑人格名称；提供指向 `#/objects/profile` 的跨区链；折叠旧只读人格来源摘要（`#personaLegacyHost`）；折叠「人格工作室草稿」（`#personaDraftPanel`）：草稿列表/创建/详情与素材/单条字段编辑（`accept`/`reject`/`unknown`/`edit`）/批准/发布——**`expectedRev` 与 `expectedVersion` 全程手动填写**，批准 ≠ 发布，409 冲突刷新不覆盖 |
-| 互动策略、名单与行为预设 | 中频配置 | `#/robot/interaction`（预设原在 `#/robot/review` 附属区） | **配置 · 互动与安全** `#/config/interaction` | 行为预设（安静 / 平衡 / 活跃：先预览字段差异，再显式「应用到草稿」，仍需走统一保存与版本校验）；行为策略与允许名单（自动行动、暂停、允许用户/群、允许执行动作用户、冷却、每小时上限）、长期记忆策略、表情库策略、输入前延迟（需重启）、打字延迟、主动离开聊天、主动回访 |
+| 互动策略、名单与行为预设 | 中频配置 | `#/robot/interaction`（预设原在 `#/robot/review` 附属区） | **配置 · 互动与安全** `#/config/interaction` | 行为预设（安静 / 平衡 / 活跃：先预览字段差异，再显式「应用到草稿」，仍需走统一保存与版本校验）；表达方式安全上限（单轮语义单元上限 `gateway.maxUnits` 1–8、轻微错字概率 `gateway.typoProbability` 0–0.1；人格与审校决定实际表达，控制台不暴露内部投递协议或质量模式开关）；行为策略与允许名单（自动行动、暂停、允许用户/群、允许执行动作用户、冷却、每小时上限）、长期记忆策略、表情库策略、输入前延迟（需重启）、打字延迟、主动离开聊天、主动回访 |
 | 空间策略与扩展能力开关 | 中频配置（基础）/ 低频高级（轮询与定时参数） | `#/robot/space`（旧 `#view-extensions`） | **配置 · 空间与扩展** `#/config/space` | 展示 4 项已接入扩展能力开关（即时保存单开关，要求当前无未保存草稿、无调试锁，开关闭合 ≠ 扩展运行时已启动）；提供前往 `#/tools/stickers` 与 `#/tools/qzone` 的快捷链；QQ 空间基础开关（启用/允许发布/历史 Headless 字段）；折叠高级区 `#settingsAdvanced` 收纳空间评论轮询（含 `dryRun`）与定时空间 `autonomy` 参数 |
 | 配置核对、409 冲突解决与字段元数据 | 中频配置 | `#/robot/review`（旧 `#view-settings`） | **配置 · 核对并保存** `#/config/review` | 汇总跨分组与连接配置的全部内存草稿差异（秘密仅显修改意图，不回显原文）；通过 `PATCH /api/settings` 携带 `expectedVersion` 执行队列 CAS 保存；收到 `409` 后保留草稿基线并拉取服务端新版，逐字段人工选择「保留我的 / 采用新版」（秘密须显式决定写入或不改）；支持全量 4 组查看与放弃草稿确认；折叠展示服务端字段元数据参考（`#settingsMetaSection`） |
-| 配置实时搜索 | 中频配置 | 原在设置区顶部 `#settingsSearch` | **配置** 顶部常驻搜索框 `#settingsSearch` | 支持按中文用途或技术键（如 `温度`、`ai.model`、`白名单`）检索字段并跨分组直达聚焦（命中高级区时自动展开 `#settingsAdvanced`） |
+| 配置实时搜索 | 中频配置 | 原在设置区顶部 `#settingsSearch` | **配置** 顶部常驻搜索框 `#settingsSearch` | 支持按中文用途或技术键（如 `温度`、`ai.model`、`白名单`）检索字段并跨分组直达聚焦；输入按 NFKC 归一化，支持词内子序列、中英文分项组合与最多 2 次编辑的近似拼写（如 `ai.modle`），无命中、空查询和纯标点查询有明确收束（命中高级区时自动展开 `#settingsAdvanced`） |
 | 表情库浏览、上传与标签维护 | 中频内容（偏日常高频） | 原混在 `#/robot/space` 底部（旧 `#view-extensions`） | **空间与表情 · 表情库** `#/tools/stickers` | 进入自动加载 `/api/stickers`；按总结/标签搜索、分类筛选（全部/可爱/有趣）；启用表情库与自动收藏即时开关（直接写入配置，遇 409 刷新）；上传弹窗（图片/总结/必填标签/分类，不经 AI 审核）；预览弹窗通过 `fetch` + Bearer 生成 `blob:` URL（遵守 CSP `img-src`），支持编辑标签与删除确认 |
 | QQ 空间登录、发布说说与评论检查 | 中频内容（偏日常高频） | 原混在 `#/robot/space` 底部（旧 `#view-groups`） | **空间与表情 · QQ 空间** `#/tools/qzone` | 仅适用于已就绪 NapCat 路线；登录探测、发布说说（正文/HTTPS 图片 URL/可见范围 好友4·公开1·自己64/允许空间发布即时开关）、评论轮询状态与立即检查；发布回执仅在服务端返回非空 `tid` 时确认成功，未知结果或重复请求绝不自动重发；Cookie 仅在服务端内存使用 |
 
@@ -75,7 +75,7 @@
 | 全局未保存草稿常驻底栏 | 跨页编辑期常驻 | 原仅在用途页上下文行提示（新增 `#draftActionBar` + `#topbarDraftButton` + `#navConfigBadge`） | 全局底部 `#draftActionBar` & 顶栏 `#topbarDraftButton` | 当存在跨页未保存配置草稿时全局常驻，显示未保存状态并提供「放弃草稿」（二次确认）与「核对并保存」（跳转 `#/config/review`） |
 | 全局调试 / 重启状态横幅 | 异常或特殊态常驻 | 原分散在各页内部（新增 `#globalDebugBanner` / `#globalRestartBanner`） | 全局顶栏下方 `.global-banners` | 临时调试会话活跃时全站警示并提供「查看调试」「停止调试」（仍保留二次确认）；传输或模式变更待生效时提示并提供「立即重连」；模式切换明确说明需手动重启服务 |
 | 侧栏本机状态摘要与全局暂停开关 | 全局常驻 | 原侧栏底部 `#pauseToggle` / 窄屏 `#mobilePauseButton` | 侧栏底部 `#sidebarStatusList` + `#pauseToggle` / 顶栏 `#mobilePauseButton` | 实时汇总服务/AI/QQ/OneBot/空间状态与回环监听提示（`127.0.0.1`）；全局暂停改走 **`POST /api/pause`（带 `expectedVersion` CAS）**，确保临时调试锁定普通配置时仍可一键紧急暂停 |
-| 快捷键命令面板 | 全局高频快捷 | 无（新增） | 任意页面 `Ctrl+K` / `⌘K` 或侧栏 `#commandPaletteTrigger`（`#commandPaletteDialog`） | 索引全部 17 条核心工作区/功能命令（见 `public/task-routes.js` `CONSOLE_COMMANDS`），支持中英文关键词过滤、`↑`/`↓`/`Enter`/`Esc` 键盘导航，跳转后自动聚焦目标字段（如对象画像 `#profileSubjectKey`） |
+| 快捷键命令面板 | 全局高频快捷 | 无（新增） | 任意页面 `Ctrl+K` / `⌘K` 或侧栏 `#commandPaletteTrigger`（`#commandPaletteDialog`） | 索引全部 17 条核心工作区/功能命令（见 `public/task-routes.js` `CONSOLE_COMMANDS`），支持中英文关键词与模糊匹配（命令和设置字段共用同一匹配器）、`↑`/`↓`/`Enter`/`Esc` 键盘导航，跳转后自动聚焦目标字段（如对象画像 `#profileSubjectKey`） |
 
 ### 2.5 既有功能可达性对账与旧路由兼容
 
@@ -121,7 +121,7 @@
 - **引入工作台级全局反馈**：
   - 跨分组编辑设置时，底部常驻 `#draftActionBar`（配合顶栏 `#topbarDraftButton` 与侧栏 `#navConfigBadge`）让未保存变更在任意页面清晰可见，避免切去查活动或看连接后遗忘草稿。
   - 临时调试进行中（`#globalDebugBanner`）或连接/模式待重启重连（`#globalRestartBanner`）直接置顶跨页提醒，避免维护者在其他页面疑惑「为什么配置按钮变灰」或误以为模式变更已生效。
-  - `Ctrl+K` / `⌘K` 命令面板（17 条结构化命令 + 中英关键词）面向熟悉功能的本地维护者提供零鼠标跳转体验。
+  - `Ctrl+K` / `⌘K` 命令面板（17 条结构化命令 + 中英关键词与模糊匹配）面向熟悉功能的本地维护者提供零鼠标跳转体验。
 - **绝不为便利牺牲安全边界**：
   - 对象画像 `correct` / `forget` 的 `expectedRev`、人格工作室草稿编辑/批准的 `expectedRev` 与发布的 `expectedVersion` **全部维持人工对照列表手动填写**，绝不自动填充。
   - 持久配置保存继续走统一核对 + `PATCH /api/settings` CAS，`409` 冲突绝不静默重试或覆盖未编辑字段，秘密字段绝不回显或入 URL/`localStorage`。
@@ -175,7 +175,7 @@
 | 检查 / 测试命令 | 退出码 | 结果（pass / fail / skipped） | 耗时 | 覆盖范围摘要 |
 | --- | --- | --- | --- | --- |
 | `npm run check` | `0` | 通过 | — | Node.js `v24.20.0` 版本校验、`ws` 依赖存在性、项目结构与 JS 语法检查通过 |
-| `node --test test/stage8-ui.test.js test/console-ui-migration.test.js test/bridge-p5.test.js test/console-redesign.test.js` | `0` | **37 tests / 37 pass / 0 fail / 0 skipped** | 约 `7.35s` | Windows 非 ASCII 路径修复、7 工作区静态结构与严格 CSP 零内联 / 零 `innerHTML` 核验、全部既有安全 / CAS / `409` / Token 迁移 / 恢复嵌套判据 / 调试锁 / 账本游标 / 对象显式上下文 / 画像与人格草稿只读与手动确认守卫，以及 13 项重设计新增用例（路由兼容、引导清单、手动登录、`POST /api/pause`、预设按钮、Bridge `switch`、备份选目录不自动上传、调试确认门槛、底部草稿条、命令面板等） |
+| `node --test test/stage8-ui.test.js test/console-ui-migration.test.js test/bridge-p5.test.js test/console-redesign.test.js` | `0` | **39 tests / 39 pass / 0 fail / 0 skipped** | 约 `6.4s` | Windows 非 ASCII 路径修复、7 工作区静态结构与严格 CSP 零内联 / 零 `innerHTML` 核验、全部既有安全 / CAS / `409` / Token 迁移 / 恢复嵌套判据 / 调试锁 / 账本游标 / 对象显式上下文 / 画像与人格草稿只读与手动确认守卫，以及 15 项重设计新增用例（路由兼容、引导清单、手动登录、`POST /api/pause`、预设按钮、Bridge `switch`、备份选目录不自动上传、调试确认门槛、底部草稿条、命令面板、模糊设置搜索与表达方式安全上限等） |
 | 控制台与服务端关联测试批次（`test/console-*.test.js`、`test/server.test.js`、`test/stage8-services/*.test.js`，共 13 个文件） | `0` | **94 tests / 94 pass / 0 fail / 0 skipped** | 约 `7.42s` | 控制台只读查询、鉴权与 ReadGate、配置版本队列、恢复治理、调试会话与 Bridge 相关既有服务端回归（`src/` 零改动） |
 
 - **独立代码与安全审计复查（随后已全部修复并复测通过）**：
