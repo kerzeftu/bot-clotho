@@ -475,6 +475,7 @@ export function candidateFromConfirmedProposal({
   sourceSnapshot = null,
   visibility = "private",
   mode = "active",
+  experience = null,
 } = {}) {
   if (!isRecord(proposal)) {
     throw new TypeError("candidateFromConfirmedProposal 需要 proposal 对象");
@@ -508,6 +509,22 @@ export function candidateFromConfirmedProposal({
       if (cleaned) evidenceRefs.push({ key: cleaned });
     }
   }
+  const experienceMetadata =
+    proposal.type === "experience" && isRecord(experience)
+      ? {
+          personaId: cleanId(experience.personaId) ?? null,
+          routeId: cleanId(experience.routeId) ?? null,
+          ownerKind: cleanId(experience.ownerKind ?? proposal.ownerKind) ?? null,
+          actorSpeakerId: cleanId(experience.actorSpeakerId) ?? null,
+          key: cleanId(proposal.key) ?? null,
+          content:
+            typeof proposal.content === "string"
+              ? proposal.content
+              : typeof proposal.value === "string"
+                ? proposal.value
+                : null,
+        }
+      : null;
   const snapshot =
     sourceSnapshot && typeof sourceSnapshot === "object"
       ? sourceSnapshot
@@ -529,6 +546,14 @@ export function candidateFromConfirmedProposal({
       sources: evidenceRefs.map((entry) =>
         entry.version === undefined ? entry.key : `${entry.key}@v${entry.version}`,
       ),
+      ...(experienceMetadata
+        ? {
+            ownerKind: experienceMetadata.ownerKind,
+            personaId: experienceMetadata.personaId,
+            routeId: experienceMetadata.routeId,
+            actorSpeakerId: experienceMetadata.actorSpeakerId,
+          }
+        : {}),
     };
     effectiveOpId = `op_${createHash("sha256")
       .update(JSON.stringify(basis))
@@ -551,6 +576,7 @@ export function candidateFromConfirmedProposal({
         quote: proposal.quote ?? null,
         confidence: proposal.confidence ?? null,
         importance: proposal.importance ?? null,
+        ...(experienceMetadata ? { experience: experienceMetadata } : {}),
       },
       evidenceRefs,
       sourceSnapshot: snapshot,

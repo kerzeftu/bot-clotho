@@ -35,4 +35,5 @@ export { ensureEvolutionSchema, mainSql as EVOLUTION_MAIN_SQL } from "../storage
 export {
   normalizeExperienceCandidate,
   isApplicableExperience,
+  experienceScopeKey,
 } from "./experience-candidate.js";

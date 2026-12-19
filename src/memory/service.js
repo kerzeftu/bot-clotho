@@ -8,6 +8,7 @@ import { canReadAudience } from "../memory-store/keys.js";
 import { resolveAccess } from "../memory-store/access.js";
 import { MemoryStoreError } from "../memory-store/errors.js";
 import { createMemoryStore } from "../memory-store/service.js";
+import { experienceScopeKey, normalizeExperienceCandidate } from "../evolution/experience-candidate.js";
 
 const SERVICE_PREDICATE_PREFIX = "svc:";
 const WRITE_PURPOSES = new Set(["memory", "chat", "admin_audit"]);
@@ -91,7 +92,8 @@ function actorIds(access) {
 }
 
 function allowedOwnersForAccess(access, key) {
-  const owners = new Set([...actorIds(access)].map((id) => `user:${id}`));
+  // self 是当前人格自身的经验归属；读取仍受受众、来源版本与经验 scope 过滤。
+  const owners = new Set(["self", ...[...actorIds(access)].map((id) => `user:${id}`)]);
   const route = isRecord(access?.route) ? access.route : null;
   if (route?.conversationType === "group" && typeof route.conversationId === "string" && route.conversationId) {
     owners.add(`group:${route.conversationId}`);
@@ -139,6 +141,43 @@ function canManageOwner(access, ownerKey) {
   if (ownerKey === "self") return true;
   if (typeof ownerKey !== "string" || !ownerKey) return false;
   return allowedOwnersForAccess(access, null).has(ownerKey);
+}
+
+function expectedExperienceOwnerKey(access, owner) {
+  if (owner === "self") return "self";
+  if (owner === "user") {
+    const actor = [...actorIds(access)][0] ?? null;
+    return actor ? `user:${actor}` : null;
+  }
+  if (owner === "group") {
+    const route = isRecord(access?.route) ? access.route : null;
+    return route?.conversationType === "group" && typeof route.conversationId === "string" && route.conversationId
+      ? `group:${route.conversationId}`
+      : null;
+  }
+  return null;
+}
+
+function validateExperienceCandidateForWrite(candidate, access, ownerKey) {
+  const expectedOwner = expectedExperienceOwnerKey(access, candidate.owner);
+  if (!expectedOwner || ownerKey !== expectedOwner) {
+    throw new MemoryServiceError("read_denied", "经验 owner 与当前可信访问上下文不一致");
+  }
+  const personaId =
+    (isRecord(access.persona) ? access.persona.personaId : null)
+    ?? access.personaId
+    ?? (isRecord(access.identity) ? access.identity.personaId : null)
+    ?? "legacy-global";
+  const actor = candidate.owner === "user" ? [...actorIds(access)][0] ?? null : null;
+  const expectedScope = experienceScopeKey({
+    personaId,
+    routeId: access.routeId ?? null,
+    owner: candidate.owner,
+    ownerRef: actor,
+  });
+  if (!expectedScope || candidate.scope !== expectedScope) {
+    throw new MemoryServiceError("read_denied", "经验作用域与当前可信访问上下文不一致");
+  }
 }
 
 function ownerFromKey(key, fallbackActor = null) {
@@ -403,6 +442,10 @@ export class MemoryService {
     const memoryType = isRecord(typed) && typeof typed.type === "string" && typed.type
       ? typed.type
       : (isRecord(value) && typeof value.type === "string" && value.type ? value.type : meta.kind);
+    let experienceCandidate = null;
+    if (isRecord(typed) && typed.experienceCandidate !== undefined && typed.experienceCandidate !== null) {
+      try { experienceCandidate = normalizeExperienceCandidate(typed.experienceCandidate); } catch { experienceCandidate = null; }
+    }
     return {
       memoryId: meta.id,
       id: meta.id,
@@ -424,6 +467,7 @@ export class MemoryService {
       updatedAt: row?.updated_at ?? null,
       importance: meta.importance ?? null,
       factState: meta.factState ?? null,
+      ...(experienceCandidate ? { experienceCandidate } : {}),
     };
   }
 
@@ -647,6 +691,16 @@ export class MemoryService {
     if ((access.purpose ?? "memory") !== "admin_audit" && !canReadAudience(access, audience)) {
       throw new MemoryServiceError("read_denied", "目标受众超出当前访问上下文");
     }
+    const experienceInput = memory.experienceCandidate ?? input.experienceCandidate;
+    let experienceCandidate = null;
+    if (experienceInput !== undefined && experienceInput !== null) {
+      try {
+        experienceCandidate = normalizeExperienceCandidate(experienceInput);
+      } catch (error) {
+        throw new MemoryServiceError("INVALID_REQUEST", `experienceCandidate 无效：${error.message}`);
+      }
+      validateExperienceCandidateForWrite(experienceCandidate, access, ownerKey);
+    }
     const sourceSnapshot = normalizeSourceSnapshot(input.sourceSnapshot ?? memory.sourceSnapshot ?? null);
     const supportSets = buildSupportSets(input.evidence ?? memory.evidence ?? null, audience, sourceSnapshot, access);
     const expectedRev = input.expectedRev ?? memory.expectedRev ?? null;
@@ -666,13 +720,17 @@ export class MemoryService {
     }
     const speakerRef = memory.speakerRef ?? null;
     const subjectRef = memory.subjectRef ?? ownerKey;
+    const memoryType = experienceCandidate
+      ? "experience"
+      : (typeof memory.type === "string" && memory.type ? memory.type : null);
     const value = {
       subjectRef,
       predicate: keyTag(key),
       typedValue: {
         text: content,
         memoryKey: key,
-        ...(typeof memory.type === "string" && memory.type ? { type: memory.type } : {}),
+        ...(memoryType ? { type: memoryType } : {}),
+        ...(experienceCandidate ? { experienceCandidate } : {}),
       },
       speakerRef,
     };

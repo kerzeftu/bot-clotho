@@ -37,6 +37,10 @@
 - gateway 只消费可信投递形态：优先语义单元，无法安全判断时回退到已有自然边界或单条；受 `maxUnits`、安全否决、unknown/取消/真实 sent 契约约束。
 - 这些能力只提供静态/定向测试证据；不能保证真实模型每次都达到主观自然度，也未替代真实 QQ、模型供应商或账单联调。
 
+### 有范围的经验学习
+
+`passive_extract` 的 `experience` 候选经现有 ApplyService/MemoryService 保存为带 persona、route、owner 作用域和来源证据的记忆；ContextBuilder 只在当前可信上下文匹配时注入 confirmed 经验。它是可覆盖的上下文参考，不是统一语气或标点规则。默认关闭，未确认/失效候选不注入；证据见 `test/experience-memory-adapter.test.js`、`test/experience-memory-integration.test.js`，未做真实 QQ/模型验证。
+
 ## 验证命令
 
 ```bash

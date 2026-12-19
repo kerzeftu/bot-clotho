@@ -6,19 +6,32 @@ import { buildContext, contextMaxChars, DEFAULT_CONTEXT_MAX_CHARS } from "../cha
 import { historyLimitFor } from "../chat/history.js";
 import { understandingScopeKey } from "../user-understanding.js";
 import { createReadAdapter } from "./read-adapter.js";
-import { isApplicableExperience } from "../evolution/experience-candidate.js";
+import { experienceScopeKey, isApplicableExperience } from "../evolution/experience-candidate.js";
 
 const PROMPT_SCHEMA_VERSION = 1;
 
-function applicableExperiences(items, options, access) {
-  const scope = options.experienceScope ?? access?.scopeKey ?? options.event?.scopeKey ?? null;
-  const owner = options.experienceOwner ?? null;
+function applicableExperiences(items, options, access, snapshot) {
   const context = options.experienceContext ?? {};
-  return (Array.isArray(items) ? items : []).filter((item) =>
-    item?.experienceCandidate
-      ? isApplicableExperience(item.experienceCandidate, { scope, owner, context })
-      : true,
-  );
+  const personaId =
+    access?.persona?.personaId ??
+    access?.personaId ??
+    snapshot?.persona?.personaId ??
+    null;
+  const routeId = access?.routeId ?? snapshot?.routeId ?? null;
+  const identityId = access?.actor?.identityId ?? null;
+  return (Array.isArray(items) ? items : []).filter((item) => {
+    const experience = item?.experienceCandidate;
+    // 无候选元数据的旧 experience 类型记忆无法核对作用域，按 fail-closed 不注入。
+    if (!experience) return item?.type !== "experience";
+    const owner = experience.owner ?? null;
+    const scope = experienceScopeKey({
+      personaId,
+      routeId,
+      owner,
+      ownerRef: owner === "user" ? identityId : null,
+    });
+    return isApplicableExperience(experience, { scope, owner, context });
+  });
 }
 const MEMORY_TYPE_LABELS = {
   personal: "个人",
@@ -27,6 +40,7 @@ const MEMORY_TYPE_LABELS = {
   emotion: "情感",
   fact: "事实",
   claim: "事实",
+  experience: "经验",
 };
 const PREFERENCE_LABELS = {
   short_replies: "偏好简短回复",
@@ -280,6 +294,7 @@ export class ContextBuilder {
               : [],
             options,
             access,
+            snapshot,
           );
           const text = items.length
             ? items

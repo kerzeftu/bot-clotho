@@ -55,6 +55,12 @@ import { BackgroundJobRunner } from "./background/job-runner.js";
 import { ApplyService } from "./background/apply-service.js";
 import { resolveJobMode } from "./background/job-envelope.js";
 import { candidateFromConfirmedProposal } from "./hub/learning-commit.js";
+import {
+  createExperienceContextProvider,
+  createExperienceMemoryAdapter,
+  experienceMetadataFromProposal,
+  experienceSourceSnapshotFromProposal,
+} from "./evolution/experience-memory-adapter.js";
 import { MemoryManager } from "./memory.js";
 import { createMemoryService } from "./memory/service.js";
 import { ProfileService } from "./memory/profile-service.js";
@@ -1358,15 +1364,35 @@ async function main() {
   const memoryCompat = createMemoryCompat({ memoryService, profileService });
   const profileCompat = createProfileCompat({ profileService, userUnderstanding });
   const backgroundObserver = new BackgroundObserver({ logger });
+  const backgroundApply = new ApplyService({ repository: learning, logger });
+  const resolveExperiencePersona = async ({ personaId, routeId }) => {
+    const resolved = await resolveScenarioPersona({ routeId, purpose: "memory" });
+    if (!resolved || (personaId && resolved.personaId !== personaId)) return null;
+    return resolved;
+  };
+  const experienceMemoryAdapter = createExperienceMemoryAdapter({
+    memoryService,
+    readGate,
+    resolvePersona: resolveExperiencePersona,
+    logger,
+  });
+  const experienceContextProvider = createExperienceContextProvider({
+    memoryService,
+    readGate,
+    resolvePersona: resolveExperiencePersona,
+    logger,
+  });
+  // 目前只有 experience 有生产权威适配器；其它 authority 仍安全跳过，
+  // 绝不绕过权威直接写表。
+  const backgroundAdapterFor = (authority) =>
+    authority === "memory" ? experienceMemoryAdapter : null;
   const backgroundRunner = new BackgroundJobRunner({
     repository: learning,
     getConfig,
+    applyService: backgroundApply,
+    adapterFor: backgroundAdapterFor,
     logger,
   });
-  const backgroundApply = new ApplyService({ repository: learning, logger });
-  // 旁听/主动学习目前没有已定义的生产权威适配器：ApplyService 在 active 下会
-  // 以 adapter_missing 安全跳过，绝不绕过权威直接写表。
-  const backgroundAdapterFor = () => null;
   const passiveLegacyAllowed = (config) => {
     const memoryConfig = config?.memory ?? {};
     return (
@@ -1430,8 +1456,16 @@ async function main() {
     deferProcessing: true,
     onQueued: () => backgroundRunner.kick("passive_extract"),
     applyService: backgroundApply,
-    candidateBuilder: (proposal, context) =>
-      candidateFromConfirmedProposal({
+    candidateBuilder: (proposal, context) => {
+      const experience =
+        proposal.type === "experience"
+          ? experienceMetadataFromProposal({ proposal, slice: context.slice })
+          : null;
+      const experienceSnapshot =
+        proposal.type === "experience"
+          ? experienceSourceSnapshotFromProposal(proposal)
+          : null;
+      return candidateFromConfirmedProposal({
         proposal,
         jobKey: context.job?.jobKey,
         jobType: "passive_extract",
@@ -1442,12 +1476,16 @@ async function main() {
         expectedVersion:
           context.expectedVersion ?? proposal.expectedRev ?? null,
         sourceSnapshot:
+          experienceSnapshot ??
           context.inputs?.find((input) => input?.payload?.sourceSnapshot)?.payload
             ?.sourceSnapshot ?? null,
         visibility: "private",
         mode: context.mode,
-      }),
+        experience,
+      });
+    },
     adapterFor: backgroundAdapterFor,
+    contextProvider: experienceContextProvider,
     resolveApplyMode: () => passiveApplyMode(),
   });
   backgroundObserver.subscribe("profile_material", async ({ event, messages, options }) => {
@@ -3470,13 +3508,15 @@ async function main() {
           passiveLegacyAllowed(passiveConfig) &&
           passiveApplyMode(passiveConfig) !== "off"
         ) {
-          void backgroundAttention
-            .observe({
-              personaId: String(
-                passiveConfig.persona?.package ||
-                  passiveConfig.persona?.name ||
-                  "default",
-              ),
+          void (async () => {
+            const persona = await resolveScenarioPersona({
+              routeId: passiveRouteId,
+              purpose: "chat",
+            });
+            const personaId = typeof persona?.personaId === "string" ? persona.personaId : null;
+            if (!personaId) return;
+            await backgroundAttention.observe({
+              personaId,
               routeId: passiveRouteId,
               eventId: ledgerEventId,
               sourceKey: observed.value.key,
@@ -3487,10 +3527,10 @@ async function main() {
                 event.fact?.platformEventId ?? event.fact?.messageId ?? null,
               text: passiveText,
               metadata: event.metadata ?? {},
-            })
-            .catch((error) => {
-              safeLog(logger, "warn", "passive learning observe failed", error);
             });
+          })().catch((error) => {
+            safeLog(logger, "warn", "passive learning observe failed", error);
+          });
         }
       }
       const gateConfig = getConfig();

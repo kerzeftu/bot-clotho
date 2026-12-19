@@ -47,6 +47,8 @@ npm run setup
 
 主库迁移已注册 `001–017`；`018-evolution.js` 未注册在 `src/storage/sqlite.js`，`EvolutionService` 会幂等建表；身份归属与画像 schema 也由服务构造惰性建表。旧 `store_memories` 不会自动迁移，旧记忆迁移走 `MemoryStore` 的显式预览/应用流程并先备份。`Cutover` 受控切换与恢复演练未接入常规控制台流程；恢复仍写入新目标目录、使用最新完整撤权日志，完成后继续默认禁发。不要手工改 SQL/JSON 或绕过 ReadGate、来源授权、CAS 与鉴权来启用新模块。
 
+- **有范围的经验候选**：`passive_extract` 的 attention 结果新增 `type: "experience"`，经 `ApplyService`（authority=`memory`）和 `MemoryService` 写入，不直接写表；`src/evolution/experience-candidate.js` 要求可信 persona、route、owner（self/user/group；relationship 暂不支持）作用域，缺少匹配作用域时 fail-closed。ContextBuilder 只读取 confirmed 且 scope 匹配的经验；来源快照、证据与 audience 仍由 ReadGate/MemoryService 校验。默认 `backgroundLearning.types.passive_extract.mode=off`，需要显式开启旁听和对应 apply 模式；该链路不新增模型调用。`test/experience-memory-adapter.test.js` 与 `test/experience-memory-integration.test.js` 是合成与临时 SQLite 证据，未做真实 QQ/在线模型验证。
+
 ## 当前指南：数据与权限
 
 | 权威 | 位置与维护边界 |
