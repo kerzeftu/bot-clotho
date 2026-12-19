@@ -387,7 +387,7 @@ test("私聊 /绑定 双端确认后合并，群聊不识别口令", async () =>
     const adapter = {
       async send(event, reply) {
         sent.push({ event, text: reply.text });
-        return { status: "sent" };
+        return { message_id: `platform-${sent.length}` };
       },
     };
     const router = new BindingCommandRouter({

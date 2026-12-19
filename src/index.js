@@ -32,6 +32,7 @@ import {
   segmentReply,
 } from "./gateway/delivery.js";
 import { createConversationCoordinator } from "./conversation/coordinator.js";
+import { conversationStateReviewFor } from "./conversation/outcome.js";
 import { prepareCoordinatorTurn } from "./compat/conversation.js";
 import { maxUnitsFor } from "./gateway/expression-plan.js";
 import { createCorrectionCoordinator } from "./gateway/correction.js";
@@ -2832,7 +2833,7 @@ async function main() {
         config,
         event,
         explicitRemembered: false,
-        stateReview: outcome?.review ?? null,
+        stateReview: conversationStateReviewFor(outcome),
         styleFlags: null,
         access,
         sourceSnapshot,

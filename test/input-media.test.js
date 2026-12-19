@@ -687,7 +687,12 @@ test("engine consumes weak media and commit still records sent history", async (
   };
   const readGate = {
     async access() {
-      return access({ purpose: "chat" });
+      return access({
+        purpose: "chat",
+        route: ROUTE,
+        identityVersion: 0,
+        permissionVersion: 0,
+      });
     },
     async captureSnapshot() {
       return { sources: [], keys: [] };
@@ -843,7 +848,12 @@ test("unconfirmed weak media hard-blocks generation tools end to end", async (t)
     };
     const readGate = {
       async access() {
-        return access({ purpose: "chat" });
+        return access({
+          purpose: "chat",
+          route: ROUTE,
+          identityVersion: 0,
+          permissionVersion: 0,
+        });
       },
       async captureSnapshot() {
         return { sources: [], keys: [] };

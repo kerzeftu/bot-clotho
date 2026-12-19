@@ -608,11 +608,12 @@ npm run check
 
 - 默认 `chat.qualityMode=cost`：普通无工具回合只调用一次聊天模型，不调用审校，也不在送达后另起记忆判断。`conversationState` 仍初始化、注入、衰减并按原有权限门提交 styleFlags；依赖审校结果的话题/事项/偏好/情绪增量在 cost 档不会每轮更新。需要这些增量时显式改 `chat.qualityMode=review`。
 - 仅当 `chat.qualityMode=review`、`conversationState.enabled` 和 `reviewEnabled` 都开启、存在 AI Key、草稿非空且该轮没有执行工具时，Engine 才调用审校。
-- 审校 system 使用静态 `CONVERSATION_REVIEW_CONTRACT`；user 只包含当前用户、草稿、人格表达快照和 `style_flags`。`style_flags` 由 `src/conversation-style.js` 从最近回复计算，只传数字/布尔标记，不传历史原文。审校可提供结构化表达指导，但不能补事实或改写正文。
+- 审校 system 使用静态 `CONVERSATION_REVIEW_CONTRACT`；user 包含当前用户、草稿、人格/场景合成的 `expression_strategy`（可选，纯计算、最多 4000 字符）和 `style_flags`。`style_flags` 由 `src/conversation-style.js` 从最近回复计算，只传数字/布尔标记，不传历史原文。审校可提供结构化表达指导，但不能补事实或改写正文。
 - 审校返回当前话题、结构化未完成事项、交流偏好、用户情绪、首字面证据的共同梗候选、安全画像枚举、本会话语气与全局情绪抽象增量。工具结果、搜索和外发回合跳过审校；带附件文本仍可审校表达，但不允许沉默。
 - 严格校验完整 JSON schema；超时、非法 JSON、模型错误或非法枚举时丢弃审校结果并使用原草稿，状态也不更新。
 - 只有 OneBot/官方 QQ 私聊、无附件、命中明确短确认/告别白名单时才允许沉默；沉默时 `turn.assistantText=null`，提交只写 user，不触发聊天终止或主动回访。
-- `Engine.handle({deferCommit:true})` 只携带审校结果；`commitTurn()` 在历史写入后更新短期状态。表达指导与投递计划不能绕过 gateway 的来源、权限、TTL 和真实发送边界。`src/index.js` 对 silent/suppressed 的延迟提交也先调用 `onBeforeSend()`，保证提交后不会被新消息重新合并。
+- `GenerationOutcome.review` 只是审校 metadata（mode/applied/silent 等）；完整 `normalizeConversationReview()` 结果单独放在 `stateReview`，只有含有效 `globalEmotion.action` 的完整 review 才能更新 `ConversationState`。cost/failed/silent/非回复结果不能用 metadata 冒充完整 review。
+- `Engine.handle({deferCommit:true})` 只携带审校结果；`commitTurn()` 在历史写入后异步 await 更新短期状态，`updateTurn()` 失败只记录告警，不撤销已 sent 的历史或改判投递结果。表达指导与投递计划不能绕过 gateway 的来源、权限、TTL 和真实发送边界。`src/index.js` 对 silent/suppressed 的延迟提交也先调用 `onBeforeSend()`，保证提交后不会被新消息重新合并。
 - 跨轮习惯依靠连续问句、重复开头、最高相似度和表情重复统计，不保存最近回复原文；审校模型只在需要时提供状态更新或表达指导，结果失败会回退原稿，因此是概率性行为而非输出保证。
 - 自动记忆判断只在 review 档、`memory.enabled`/`autoExtract` 开启且送达提交后运行；cost 档普通文本不送记忆判断，明确“记住”仍直接保存。日/周用户理解整理是独立后台任务，不属于每轮普通判断。
 
@@ -923,7 +924,7 @@ node --check public/app.js
 - 持久化/裁剪/衰减/ACL：`src/conversation-state.js` 的 `ConversationState`、`updateTurn`、`visibleContext`、`unfinishedItems`、`flush`。
 - 注入：`src/engine.js` 的 `_runAI` 最后一条 user 动态上下文；不要把画像、上下文或全局情绪移到静态 system 前缀。
 - 审校：`src/engine.js` 的 `_reviewReply`、`_reviewedReply` 和 `src/style.js` 的 `CONVERSATION_REVIEW_CONTRACT`。
-- 审校载荷只能包含 `current_user/draft_reply/style_flags`；不要加入账号、图片、历史原文、长期记忆、其他会话或旧状态摘要。
+- 审校载荷只能包含 `current_user/draft_reply/style_flags` 和可选的纯计算 `expression_strategy`；不要加入账号、图片、历史原文、长期记忆、其他会话或旧状态摘要。
 - `handle(...deferCommit:true)` 只生成草稿；`commitTurn` 在历史提交后更新状态。silent/suppressed 的提交也必须经过 `onBeforeSend` 边界。
 - 全局情绪只接受枚举与数值；不要保存原因、原文、账号、群号或自由描述。它是拟人表达状态，不是真实情感。
 - `/reset` 清当前会话状态；`/api/import` 成功后清全部短期状态；清除长期记忆不应误删短期状态。

@@ -168,7 +168,7 @@ Client network socket disconnected before secure TLS connection was established
 
 - 主聊天应保持：静态系统提示词 → 最近历史 → 最后一条 user（动态记忆/表情状态 + 当前用户文本）。
 - 安全画像、ACL 上下文、结构化事项、用户情绪、共同梗和全局情绪放在最后一条 user；不要把长期记忆正文、表情库数量、上次发表情时间、当前时间或用户文本放进 system 前缀。
-- 表达审校的 system 保持静态，短 user 请求只含当前文本、草稿和无原文习惯标记；不要为省一次请求把审校内容塞进主聊天 system 前缀。
+- 表达审校的 system 保持静态，短 user 请求只含当前文本、草稿、可选的纯计算表达策略和无原文习惯标记；不要为省一次请求把审校内容塞进主聊天 system 前缀。
 - 工具列表和 `sticker_catalog`/`send_sticker` 描述尽量保持静态；主回复不再注入标签，需要时由工具返回全量标签。
 - 修改 `ai.systemPrompt`、`STYLE_CONTRACT` 或工具 schema 后，缓存会自然失效一次。
 - 历史超过 `ai.historyMessages` 后会滚动截断，前缀会变化，这是窗口限制。
@@ -179,6 +179,7 @@ Client network socket disconnected before secure TLS connection was established
 - 话题和未完成事项按来源 ACL：私聊只能看到本人私聊与本人参与群的自有话题；群只看到本人在当前群的自有话题。安全画像可跨同账号私聊/群共享，但私聊来源不会进入群视图。
 - 空 `topic/unfinished/preference` 表示保留旧值；清除必须由审校显式返回字面 `true` 的 `clear_topic/clear_unfinished/clear_preference`。
 - 只有进入发送提交边界才更新；被新消息打断的草稿不会留下状态。
+- 已 sent 但短期状态未更新时，检查日志中的“保存会话短期状态失败”。`GenerationOutcome.review` 是审校 metadata，不能直接当完整 `stateReview`；只有含有效 `globalEmotion.action` 的完整 review 会进入状态更新，异步更新失败不会回滚已发送历史。
 - 查看 `data/conversation-state.json` 是否损坏并被隔离为 `conversation-state.json.corrupt-*`。
 
 ## 回复审校增加延迟或偶尔没有生效
@@ -186,7 +187,7 @@ Client network socket disconnected before secure TLS connection was established
 - 只有 `chat.qualityMode=review` 才调用审校；默认 `cost` 下不审校，也不会在送达后另起记忆判断。
 - 审校只为非工具最终草稿调用一次；工具、联网和外发回合会跳过，这是为了不改写动作结果。
 - AI Key/Base URL、`conversationState.judgeModel` 和 `judgeTimeoutMs` 会决定是否成功；失败时使用原稿且不更新状态。
-- 审校没有历史原文，只收到当前用户、草稿、人格表达快照和连续问句/重复开头/相似度/表情重复等聚合标记；这些标记能提示常见重复习惯，但审校模型仍可能判断失误。
+- 审校没有历史原文，只收到当前用户、草稿、人格/场景表达策略和连续问句/重复开头/相似度/表情重复等聚合标记；这些标记能提示常见重复习惯，但审校模型仍可能判断失误。
 - 审校的表达指导只能决定是否保留语义单元、自然停顿或安全回退，不能凭空补事实、统一删除句号或把所有人格改成短句。非法/不确定指导会回退原稿或单条投递。
 - 关闭 `reviewEnabled` 只用于排障；关闭后不再更新短期话题/事项/偏好和全局情绪，也不会生成审校驱动的表达指导。切回 `cost` 有同样效果，但默认成本更低。
 

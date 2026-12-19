@@ -19,6 +19,9 @@ import { Store } from "../src/store.js";
 import { DeliveryRepository } from "../src/storage/delivery.js";
 import { routeKey } from "../src/core/keys.js";
 import { Engine } from "../src/engine.js";
+import { ReadGate } from "../src/security/read-gate.js";
+import { makeAccessContext } from "../src/security/access.js";
+import { SourceService, sourceKey } from "../src/sources/service.js";
 
 async function temporaryDirectory(t) {
   const root = await mkdtemp(path.join(tmpdir(), "xiaoyu-core-"));
@@ -120,6 +123,129 @@ async function setupStore(t) {
   return { root, store };
 }
 
+const CORE_LOCAL_ROUTE = Object.freeze({
+  platform: "local",
+  namespace: "local",
+  botAccountId: "local",
+  conversationType: "private",
+  conversationId: "local-owner",
+});
+
+let coreSourceSequence = 0;
+
+function coreRouteForEvent(ev) {
+  if (ev.channel === "local") return CORE_LOCAL_ROUTE;
+  const group = ev.scope === "group";
+  return {
+    platform: ev.channel,
+    namespace: "core-test",
+    botAccountId: "fixture-bot",
+    conversationType: group ? "group" : "private",
+    conversationId: String(group ? ev.groupId ?? ev.conversationId : ev.conversationId),
+  };
+}
+
+function createCoreReadGate(store, sources, { identityLinks = {}, logger = null } = {}) {
+  const hub = {
+    async trustedAccess({ event, purpose, persona }) {
+      const access = makeAccessContext({
+        actor: {
+          identityId:
+            identityLinks[`${event.channel}:${event.userId}`] ?? event.userId,
+          linkId: null,
+          refs: [],
+        },
+        route: coreRouteForEvent(event),
+        purpose,
+        identityVersion: 1,
+        permissionVersion: 1,
+        sharedRouteIds: [],
+        persona,
+      });
+      return { ok: true, value: { access } };
+    },
+    legacyMemoryKey() {
+      return null;
+    },
+    isRouteBlocked() {
+      return false;
+    },
+    sourceIsCurrent(snapshot) {
+      return sources.isCurrent(snapshot);
+    },
+  };
+  return new ReadGate({ hub, storage: store.storage, logger });
+}
+
+async function setupCoreReadServices(t, options = {}) {
+  const { root, store } = await setupStore(t);
+  const sources = new SourceService(store.storage, {
+    journalPath: path.join(root, "revocations.jsonl"),
+  });
+  const gate = createCoreReadGate(store, sources, options);
+  return { root, store, sources, gate };
+}
+
+async function observeCoreSource(gate, sources, ev, { eventId = null, platformMessageId = null } = {}) {
+  const access = await gate.access({ event: ev, purpose: "memory" });
+  assert.ok(access, "core test access unavailable");
+  const messageKey = platformMessageId ?? null;
+  const key = sourceKey({
+    routeId: access.routeId,
+    ...(messageKey ? { platformMessageId: messageKey } : { eventId: eventId ?? ev.id }),
+  });
+  const result = await sources.observe({
+    key,
+    routeId: access.routeId,
+    eventId: messageKey ? null : eventId ?? ev.id,
+    audience: gate.audienceFor(access),
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  return result.value;
+}
+
+async function attachCoreSource(gate, sources, ev) {
+  const source = await observeCoreSource(gate, sources, ev, { eventId: ev.id });
+  ev.sourceEventIds = [...new Set([...(ev.sourceEventIds ?? []), ev.id])];
+  return source;
+}
+
+async function seedCoreMemory(engine, gate, sources, ev, options) {
+  const {
+    opId,
+    key,
+    text,
+    type = "fact",
+    importance = 5,
+  } = options;
+  const access = await gate.access({ event: ev, purpose: "memory" });
+  assert.ok(access, "core test memory access unavailable");
+  coreSourceSequence += 1;
+  const source = await observeCoreSource(gate, sources, ev, {
+    platformMessageId: `core-memory-${coreSourceSequence}`,
+  });
+  const result = await engine.memoryService.apply(access, {
+    opId,
+    key,
+    memory: { content: text, type, importance },
+    evidence: [
+      {
+        evidenceKind: "chat_message",
+        locators: [
+          {
+            sourceKey: source.key,
+            sourceVersion: source.version,
+            speakerRef: `user:${access.actor.identityId}`,
+          },
+        ],
+      },
+    ],
+    sourceSnapshot: { sources: [{ key: source.key, version: source.version }] },
+  });
+  assert.equal(result.status, "applied", JSON.stringify(result));
+  return result;
+}
+
 let storeFixtureSequence = 0;
 
 function storeFixtureRoute(key) {
@@ -156,8 +282,8 @@ async function registerStoreFixtureEvent(store, route, text, direction = "in") {
 }
 
 // Store 只接受真实入站事件/已 sent 单元作为历史引用；测试用合成账本与投递单元提供来源。
-async function appendStoreFixture(store, key, messages) {
-  const route = storeFixtureRoute(key);
+async function appendStoreFixture(store, key, messages, { route: explicitRoute = null } = {}) {
+  const route = explicitRoute ?? storeFixtureRoute(key);
   await registerStoreFixtureEvent(store, route, "fixture-route-probe");
   const delivery = new DeliveryRepository(store.storage);
   const prepared = [];
@@ -982,39 +1108,52 @@ test("store import validates before writing, backs up, and detects corrupt files
 });
 
 test("local commands manage only short history and scoped memories", async (t) => {
-  const { root, store } = await setupStore(t);
+  const { root, store, sources, gate } = await setupCoreReadServices(t);
+  const conversationKey = JSON.stringify([
+    "local",
+    "private",
+    "local-owner",
+    "local-owner",
+  ]);
+  const memoryKey = JSON.stringify(["private-memory", "local", "local-owner"]);
+  const localEvent = (overrides = {}) =>
+    event({ userId: "local-owner", conversationId: "local-owner", ...overrides });
   let config = await loadConfig(root);
-  const engine = new Engine({ getConfig: async () => config, store });
+  const engine = new Engine({
+    getConfig: async () => config,
+    store,
+    services: { readGate: gate, sources },
+  });
 
-  let result = await engine.handle(event({ id: "remember", text: "/remember 喜欢热茶" }));
+  const rememberEvent = localEvent({ id: "remember", text: "/remember 喜欢热茶" });
+  await attachCoreSource(gate, sources, rememberEvent);
+  let result = await engine.handle(rememberEvent);
   const id = result.text.match(/ID：([^）]+)/)[1];
-  assert.match(result.text, /已记住/);
-  result = await engine.handle(event({ id: "memories", text: "/memories" }));
+  assert.match(result.text, /已记住|已记录/);
+  result = await engine.handle(localEvent({ id: "memories", text: "/memories" }));
   assert.match(result.text, /喜欢热茶/);
 
-  await appendStoreFixture(
-    store,
-    JSON.stringify(["local", "private", "local-owner", "owner"]),
-    [{ role: "user", content: "短期内容" }],
-  );
-  result = await engine.handle(event({ id: "reset", text: "/reset" }));
+  await appendStoreFixture(store, conversationKey, [
+    { role: "user", content: "短期内容" },
+  ]);
+  result = await engine.handle(localEvent({ id: "reset", text: "/reset" }));
   assert.match(result.text, /短期历史/);
+  assert.equal((await store.history(conversationKey)).length, 0);
+  const memoryAccess = await gate.access({
+    event: localEvent({ id: "memory-check" }),
+    purpose: "memory",
+  });
   assert.equal(
     (
-      await store.history(
-        JSON.stringify(["local", "private", "local-owner", "owner"]),
-      )
-    ).length,
-    0,
-  );
-  assert.equal(
-    (
-      await store.memories(JSON.stringify(["private-memory", "local", "owner"]))
-    ).length,
+      await engine.memoryService.read(memoryAccess, {
+        keys: [memoryKey],
+        includeCandidate: true,
+      })
+    ).items.length,
     1,
   );
 
-  result = await engine.handle(event({ id: "forget", text: `/forget ${id}` }));
+  result = await engine.handle(localEvent({ id: "forget", text: `/forget ${id}` }));
   assert.match(result.text, /已删除/);
   config = await saveConfig(root, {});
 });
@@ -1062,22 +1201,25 @@ test("remote profile reset respects the conversation allowlist", async (t) => {
 });
 
 test("local privacy commands report partial success when profile clearing throws", async (t) => {
-  const { store } = await setupStore(t);
+  const { store, sources, gate } = await setupCoreReadServices(t);
   const conversationKey = JSON.stringify([
     "local",
     "private",
     "local-owner",
-    "owner",
+    "local-owner",
   ]);
-  const memoryKey = JSON.stringify(["private-memory", "local", "owner"]);
+  const memoryKey = JSON.stringify(["private-memory", "local", "local-owner"]);
+  const localEvent = (overrides = {}) =>
+    event({ userId: "local-owner", conversationId: "local-owner", ...overrides });
   await appendStoreFixture(store, conversationKey, [
     { role: "user", content: "待清空历史" },
   ]);
-  await store.remember(memoryKey, "待清空记忆");
   const engine = new Engine({
     getConfig: async () => configured(),
     store,
     services: {
+      readGate: gate,
+      sources,
       userUnderstanding: {
         async clearUser() {
           throw new Error("User understanding clear failed");
@@ -1085,23 +1227,49 @@ test("local privacy commands report partial success when profile clearing throws
       },
     },
   });
+  await seedCoreMemory(engine, gate, sources, localEvent({ id: "seed-memory" }), {
+    opId: "seed-local-memory",
+    key: memoryKey,
+    text: "待清空记忆",
+    importance: 5,
+  });
+  const seedAccess = await gate.access({
+    event: localEvent({ id: "seed-memory-check" }),
+    purpose: "memory",
+  });
 
-  const reset = await engine.handle(event({ id: "reset-profile-failed", text: "/reset" }));
+  const reset = await engine.handle(localEvent({ id: "reset-profile-failed", text: "/reset" }));
   assert.match(reset.text, /已清除当前会话的短期历史/);
   assert.match(reset.text, /用户画像及待汇总材料清除失败/);
   assert.match(reset.text, /\/profile reset/);
   assert.doesNotMatch(reset.text, /已清除当前会话的短期历史和当前用户画像/);
   assert.deepEqual(await store.history(conversationKey), []);
-  assert.equal((await store.memories(memoryKey)).length, 1);
+  assert.equal(
+    (
+      await engine.memoryService.read(seedAccess, {
+        keys: [memoryKey],
+        includeCandidate: true,
+      })
+    ).items.length,
+    1,
+  );
 
   const forget = await engine.handle(
-    event({ id: "forget-all-profile-failed", text: "/forget all" }),
+    localEvent({ id: "forget-all-profile-failed", text: "/forget all" }),
   );
   assert.match(forget.text, /已删除当前范围的 1 条长期记忆/);
   assert.match(forget.text, /用户画像及待汇总材料清除失败/);
   assert.match(forget.text, /\/profile reset/);
   assert.doesNotMatch(forget.text, /1 条长期记忆和当前用户画像/);
-  assert.equal((await store.memories(memoryKey)).length, 0);
+  assert.equal(
+    (
+      await engine.memoryService.read(seedAccess, {
+        keys: [memoryKey],
+        includeCandidate: true,
+      })
+    ).items.length,
+    0,
+  );
 });
 
 test("demo mode is explicit and never calls AI or external services", async (t) => {
@@ -1685,6 +1853,7 @@ test("review updates state only in commitTurn and keeps dynamic state at the fin
   assert.deepEqual(Object.keys(reviewPayload).sort(), [
     "current_user",
     "draft_reply",
+    "expression_strategy",
     "style_flags",
   ]);
   assert.equal(reviewPayload.style_flags.silence_allowed, true);
@@ -1732,7 +1901,7 @@ test("review never rewrites tool rounds or asks for a second rewrite", async (t)
   assert.equal(round, 2);
 });
 
-test("review receives only current text, draft, and aggregate style flags", async (t) => {
+test("review receives current text, draft, aggregate style flags, and expression strategy", async (t) => {
   const { store } = await setupStore(t);
   const input = event({
     id: "review-private-payload",
@@ -1770,8 +1939,11 @@ test("review receives only current text, draft, and aggregate style flags", asyn
   assert.deepEqual(Object.keys(payload).sort(), [
     "current_user",
     "draft_reply",
+    "expression_strategy",
     "style_flags",
   ]);
+  assert.equal(typeof payload.expression_strategy, "string");
+  assert.ok(payload.expression_strategy.length <= 4000);
   assert.doesNotMatch(JSON.stringify(payload), /历史用户秘密Z/);
   assert.equal(payload.style_flags.consecutive_questions, 2);
   assert.equal(payload.style_flags.repeated_opening, true);
@@ -2867,45 +3039,52 @@ test("paused and hourly action limits remain enforced", async (t) => {
 });
 
 test("AI history and memory never cross groups, private chats, or linked identities", async (t) => {
-  const { store } = await setupStore(t);
-  await store.remember(
-    JSON.stringify(["private-memory", "onebot", "private-user"]),
-    "私聊用户秘密",
-  );
-  await store.remember(
-    JSON.stringify(["group-memory", "onebot", "group-b"]),
-    "B群秘密",
-  );
+  const { store, sources, gate } = await setupCoreReadServices(t);
   const prompts = [];
   let config = configured();
+  const chat = async ({ messages }) => {
+    prompts.push(messages.map((item) => item.content).join("\n"));
+    return aiReply("看到了");
+  };
   const engine = new Engine({
     getConfig: async () => config,
     store,
-    services: {
-      chat: async ({ messages }) => {
-        prompts.push(messages.map((item) => item.content).join("\n"));
-        return aiReply("看到了");
-      },
-    },
+    services: { readGate: gate, sources, chat },
   });
-  await engine.handle(
-    event({
-      id: "private",
-      channel: "onebot",
-      userId: "private-user",
-      conversationId: "private",
-    }),
-  );
-  await engine.handle(
-    event({
-      id: "group-a",
-      channel: "onebot",
-      scope: "group",
-      userId: "private-user",
-      conversationId: "group-a-chat",
-      groupId: "group-a",
-    }),
-  );
+  const privateEvent = event({
+    id: "private",
+    channel: "onebot",
+    userId: "private-user",
+    conversationId: "private",
+  });
+  const groupEvent = event({
+    id: "group-a",
+    channel: "onebot",
+    scope: "group",
+    userId: "private-user",
+    conversationId: "group-a-chat",
+    groupId: "group-a",
+  });
+  const groupBEvent = event({
+    id: "group-b-seed",
+    channel: "onebot",
+    scope: "group",
+    userId: "group-b-user",
+    conversationId: "group-b-chat",
+    groupId: "group-b",
+  });
+  await seedCoreMemory(engine, gate, sources, privateEvent, {
+    opId: "seed-private-secret",
+    key: JSON.stringify(["private-memory", "onebot", "private-user"]),
+    text: "私聊用户秘密",
+  });
+  await seedCoreMemory(engine, gate, sources, groupBEvent, {
+    opId: "seed-group-b-secret",
+    key: JSON.stringify(["group-memory", "onebot", "group-b"]),
+    text: "B群秘密",
+  });
+  await engine.handle(privateEvent);
+  await engine.handle(groupEvent);
   assert.match(prompts[0], /私聊用户秘密/);
   assert.doesNotMatch(prompts[1], /B群秘密/);
   assert.doesNotMatch(prompts[1], /私聊用户秘密/);
@@ -2913,65 +3092,76 @@ test("AI history and memory never cross groups, private chats, or linked identit
   config = configured({
     identityLinks: { "qq:alice": "shared-alice" },
   });
-  await store.remember(
-    JSON.stringify(["identity-memory", "shared-alice"]),
-    "显式绑定后的共享信息",
-  );
+  const linkedSources = new SourceService(store.storage, {
+    journalPath: path.join(await temporaryDirectory(t), "linked-revocations.jsonl"),
+  });
+  const linkedGate = createCoreReadGate(store, linkedSources, {
+    identityLinks: { "qq:alice": "shared-alice" },
+  });
   const linkedEngine = new Engine({
     getConfig: async () => config,
     store,
-    services: {
-      chat: async ({ messages }) => {
-        prompts.push(messages.map((item) => item.content).join("\n"));
-        return aiReply("绑定记忆可见");
-      },
-    },
+    services: { readGate: linkedGate, sources: linkedSources, chat },
   });
-  await linkedEngine.handle(
-    event({
-      id: "linked",
-      channel: "qq",
-      userId: "alice",
-      conversationId: "qq-private",
-    }),
-  );
+  const linkedEvent = event({
+    id: "linked-seed",
+    channel: "qq",
+    userId: "alice",
+    conversationId: "qq-private",
+  });
+  await seedCoreMemory(linkedEngine, linkedGate, linkedSources, linkedEvent, {
+    opId: "seed-linked-memory",
+    key: JSON.stringify(["identity-memory", "shared-alice"]),
+    text: "显式绑定后的共享信息",
+  });
+  await linkedEngine.handle(linkedEvent);
   assert.match(prompts.at(-1), /显式绑定后的共享信息/);
 });
 
 test("engine injects the highest-importance memories within the configured limit", async (t) => {
-  const { store } = await setupStore(t);
+  const { store, sources, gate } = await setupCoreReadServices(t);
   const key = JSON.stringify(["private-memory", "onebot", "remember-user"]);
-  await store.remember(key, "用户喜欢低优先级的事", {
-    type: "fact",
-    importance: 3,
-  });
-  await store.remember(key, "用户喜欢无糖奶茶", {
-    type: "preference",
-    importance: 9,
-  });
-  await store.remember(key, "用户习惯早起", {
-    type: "fact",
-    importance: 7,
-  });
   let prompt = "";
   const engine = new Engine({
     getConfig: async () => configured({ memory: { maxInjected: 2 } }),
     store,
     services: {
+      readGate: gate,
+      sources,
       chat: async ({ messages }) => {
         prompt = messages.at(-1).content;
         return aiReply("好");
       },
     },
   });
-  await engine.handle(
-    event({
-      id: "inject",
-      channel: "onebot",
-      userId: "remember-user",
-      conversationId: "remember-user",
-    }),
-  );
+  const injectEvent = event({
+    id: "inject",
+    channel: "onebot",
+    userId: "remember-user",
+    conversationId: "remember-user",
+  });
+  await seedCoreMemory(engine, gate, sources, injectEvent, {
+    opId: "seed-low-importance",
+    key,
+    text: "用户喜欢低优先级的事",
+    type: "fact",
+    importance: 3,
+  });
+  await seedCoreMemory(engine, gate, sources, injectEvent, {
+    opId: "seed-milk-tea",
+    key,
+    text: "用户喜欢无糖奶茶",
+    type: "preference",
+    importance: 9,
+  });
+  await seedCoreMemory(engine, gate, sources, injectEvent, {
+    opId: "seed-early-riser",
+    key,
+    text: "用户习惯早起",
+    type: "fact",
+    importance: 7,
+  });
+  await engine.handle(injectEvent);
   assert.match(prompt, /用户喜欢无糖奶茶/);
   assert.match(prompt, /偏好\|9/);
   assert.match(prompt, /用户习惯早起/);
@@ -3043,13 +3233,16 @@ test("engine appends the persona-adjustable style contract after other prompt se
 });
 
 test("engine skips automatic extraction when memory is disabled or already saved by tool", async (t) => {
-  const { store } = await setupStore(t);
+  const { store, sources, gate } = await setupCoreReadServices(t);
   let memoryCalls = 0;
   let round = 0;
+  const memoryKey = JSON.stringify(["private-memory", "onebot", "10002"]);
   const engine = new Engine({
     getConfig: async () => configured(),
     store,
     services: {
+      readGate: gate,
+      sources,
       chat: async () => {
         round += 1;
         return round === 1
@@ -3066,19 +3259,28 @@ test("engine skips automatic extraction when memory is disabled or already saved
       },
     },
   });
-  const rememberedResult = await engine.handle(
-    event({
-      id: "tool-memory",
-      channel: "onebot",
-      userId: "10002",
-      conversationId: "10002",
-      text: "记住我下周三考试",
-    }),
-  );
+  const rememberedEvent = event({
+    id: "tool-memory",
+    channel: "onebot",
+    userId: "10002",
+    conversationId: "10002",
+    text: "记住我下周三考试",
+  });
+  await attachCoreSource(gate, sources, rememberedEvent);
+  const rememberedResult = await engine.handle(rememberedEvent);
   assert.equal(memoryCalls, 0);
   assert.equal(rememberedResult.actionExecuted, true);
+  const memoryAccess = await gate.access({
+    event: rememberedEvent,
+    purpose: "memory",
+  });
   assert.equal(
-    (await store.memories(JSON.stringify(["private-memory", "onebot", "10002"]))).length,
+    (
+      await engine.memoryService.read(memoryAccess, {
+        keys: [memoryKey],
+        includeCandidate: true,
+      })
+    ).items.length,
     1,
   );
 
@@ -3276,13 +3478,17 @@ test("ai HTTP failures do not expose the API key", async () => {
 });
 
 test("recall searches full memory first and skips history on a hit", async (t) => {
-  const { store } = await setupStore(t);
+  const { store, sources, gate } = await setupCoreReadServices(t);
   const memoryKey = JSON.stringify(["private-memory", "onebot", "10001"]);
   const conversationKey = JSON.stringify(["onebot", "private", "10001", "10001"]);
-  await store.remember(memoryKey, "用户养的猫叫咪咪", { importance: 8 });
-  await appendStoreFixture(store, conversationKey, [
-    { role: "user", content: "我家猫叫咪咪" },
-  ]);
+  const recallEvent = event({
+    id: "recall-memory",
+    channel: "onebot",
+    userId: "10001",
+    conversationId: "10001",
+    text: "我以前养的猫叫什么？",
+  });
+  await attachCoreSource(gate, sources, recallEvent);
   let round = 0;
   let fetched = 0;
   let toolResult;
@@ -3291,6 +3497,8 @@ test("recall searches full memory first and skips history on a hit", async (t) =
     getConfig: async () => configured(),
     store,
     services: {
+      readGate: gate,
+      sources,
       chat: async ({ messages }) => {
         round += 1;
         if (round === 1) {
@@ -3308,15 +3516,16 @@ test("recall searches full memory first and skips history on a hit", async (t) =
       },
     },
   });
-  const result = await engine.handle(
-    event({
-      id: "recall-memory",
-      channel: "onebot",
-      userId: "10001",
-      conversationId: "10001",
-      text: "我以前养的猫叫什么？",
-    }),
-  );
+  await seedCoreMemory(engine, gate, sources, recallEvent, {
+    opId: "seed-recall-memory",
+    key: memoryKey,
+    text: "用户养的猫叫咪咪",
+    importance: 8,
+  });
+  await appendStoreFixture(store, conversationKey, [
+    { role: "user", content: "我家猫叫咪咪" },
+  ], { route: coreRouteForEvent(recallEvent) });
+  const result = await engine.handle(recallEvent);
   assert.match(prompt, /先调用 recall/);
   assert.equal(toolResult.found, true);
   assert.equal(toolResult.source, "memory");
@@ -3328,11 +3537,19 @@ test("recall searches full memory first and skips history on a hit", async (t) =
 });
 
 test("recall falls back to local history before OneBot history", async (t) => {
-  const { store } = await setupStore(t);
+  const { store, sources, gate } = await setupCoreReadServices(t);
   const conversationKey = JSON.stringify(["onebot", "private", "10001", "10001"]);
+  const recallEvent = event({
+    id: "recall-local-history",
+    channel: "onebot",
+    userId: "10001",
+    conversationId: "10001",
+    text: "你还记得我的猫吗？",
+  });
+  await attachCoreSource(gate, sources, recallEvent);
   await appendStoreFixture(store, conversationKey, [
     { role: "user", content: "我家猫叫咪咪" },
-  ]);
+  ], { route: coreRouteForEvent(recallEvent) });
   let round = 0;
   let fetched = 0;
   let toolResult;
@@ -3340,6 +3557,8 @@ test("recall falls back to local history before OneBot history", async (t) => {
     getConfig: async () => configured(),
     store,
     services: {
+      readGate: gate,
+      sources,
       chat: async ({ messages }) => {
         round += 1;
         if (round === 1) {
@@ -3356,23 +3575,25 @@ test("recall falls back to local history before OneBot history", async (t) => {
       },
     },
   });
-  await engine.handle(
-    event({
-      id: "recall-local-history",
-      channel: "onebot",
-      userId: "10001",
-      conversationId: "10001",
-      text: "你还记得我的猫吗？",
-    }),
-  );
+  await engine.handle(recallEvent);
   assert.equal(toolResult.found, true);
   assert.equal(toolResult.source, "history");
-  assert.equal(toolResult.origin, "local");
+  assert.equal("origin" in toolResult, false);
   assert.equal(fetched, 0);
 });
 
 test("recall fetches OneBot history only after memory and local misses", async (t) => {
-  const { store } = await setupStore(t);
+  const { store, sources, gate } = await setupCoreReadServices(t);
+  const recallEvent = event({
+    id: "recall-remote-history",
+    channel: "onebot",
+    userId: "10001",
+    conversationId: "10001",
+    text: "我以前养的猫叫什么？",
+  });
+  await attachCoreSource(gate, sources, recallEvent);
+  await observeCoreSource(gate, sources, recallEvent, { platformMessageId: "remote-1" });
+  await observeCoreSource(gate, sources, recallEvent, { platformMessageId: "remote-2" });
   let round = 0;
   let fetched = 0;
   let toolResult;
@@ -3380,6 +3601,8 @@ test("recall fetches OneBot history only after memory and local misses", async (
     getConfig: async () => configured(),
     store,
     services: {
+      readGate: gate,
+      sources,
       chat: async ({ messages }) => {
         round += 1;
         if (round === 1) {
@@ -3393,25 +3616,17 @@ test("recall fetches OneBot history only after memory and local misses", async (
       fetchHistory: async () => {
         fetched += 1;
         return [
-          { role: "user", text: "以前的猫叫咪咪", time: Date.now() },
-          { role: "assistant", text: "记住了", time: Date.now() - 1 },
+          { role: "user", text: "以前的猫叫咪咪", time: Date.now(), messageId: "remote-1" },
+          { role: "assistant", text: "记住了", time: Date.now() - 1, messageId: "remote-2" },
         ];
       },
     },
   });
-  await engine.handle(
-    event({
-      id: "recall-remote-history",
-      channel: "onebot",
-      userId: "10001",
-      conversationId: "10001",
-      text: "我以前养的猫叫什么？",
-    }),
-  );
+  await engine.handle(recallEvent);
   assert.equal(fetched, 1);
   assert.equal(toolResult.found, true);
   assert.equal(toolResult.source, "history");
-  assert.equal(toolResult.origin, "napcat");
+  assert.equal("origin" in toolResult, false);
 });
 
 test("recall tells the model to admit forgetting when everything misses", async (t) => {
@@ -3446,7 +3661,7 @@ test("recall tells the model to admit forgetting when everything misses", async 
   );
   assert.equal(toolResult.found, false);
   assert.equal(toolResult.source, "none");
-  assert.match(toolResult.hint, /忘记了|没听说过/);
+  assert.match(toolResult.hint, /没有找到相关记忆/);
 });
 
 test("web search runs after the model decides and never sends progress text", async (t) => {

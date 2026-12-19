@@ -208,6 +208,7 @@ export class ContextBuilder {
   constructor({
     memoryService = null,
     profileService = null,
+    userUnderstanding = null,
     recallService = null,
     readAdapter = null,
     store = null,
@@ -222,6 +223,7 @@ export class ContextBuilder {
   } = {}) {
     this.memoryService = memoryService;
     this.profileService = profileService;
+    this.userUnderstanding = userUnderstanding;
     this.recallService = recallService;
     this.readAdapter =
       readAdapter ??
@@ -510,6 +512,34 @@ export class ContextBuilder {
         ? { role: row.role, content: typeof row.content === "string" ? row.content : String(row.content ?? "") }
         : row,
     );
+    // 旧理解模块没有 ProfileService 时仍按旧契约注入理解块；两者并存时
+    // 画像已由上面的 profile block 提供，不能再把同一段理解重复送给模型。
+    let understandingText =
+      typeof options.understanding === "string" ? options.understanding.trim() : "";
+    if (
+      !understandingText &&
+      !this.profileService &&
+      this.userUnderstanding &&
+      typeof this.userUnderstanding.context === "function" &&
+      event
+    ) {
+      try {
+        const provided = await this.userUnderstanding.context(event, config, {
+          access,
+          scenario: event.scope === "group" ? "group" : "private",
+          query:
+            typeof event.content === "string"
+              ? event.content
+              : typeof event.text === "string"
+                ? event.text
+                : "",
+        });
+        if (typeof provided === "string") understandingText = provided.trim();
+      } catch {
+        degradation.push({ source: "understanding", reason: "context_failed", partial: true });
+      }
+    }
+
     const built = buildContext({
       systemPrompt:
         typeof options.systemPrompt === "string"
@@ -517,7 +547,7 @@ export class ContextBuilder {
           : typeof snapshot.persona?.snapshot?.systemPrompt === "string"
             ? snapshot.persona.snapshot.systemPrompt
             : "",
-      understanding: "",
+      understanding: understandingText,
       dynamicContext,
       history: structuredHistory,
       historyLimit,

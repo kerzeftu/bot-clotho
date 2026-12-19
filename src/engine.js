@@ -254,6 +254,7 @@ export class Engine {
       this.contextBuilder = new ContextBuilder({
         memoryService: this.memoryService,
         profileService: this.profileService,
+        userUnderstanding: this.understanding,
         recallService: this.recallService,
         readAdapter: this.readAdapter,
         getConfig,
@@ -398,6 +399,7 @@ export class Engine {
       });
     const qualityMode = resolveQualityMode(config);
     let reviewInfo = { mode: qualityMode, applied: false, silent: false };
+    let reviewState = null;
     let finalText = text;
     let silenceReason = null;
     const toolActionHappened =
@@ -430,6 +432,7 @@ export class Engine {
         review = null;
       }
       if (review) {
+        reviewState = review;
         if (review.silence && silenceAllowed) {
           silenceReason = "review_silent";
           finalText = "";
@@ -452,6 +455,7 @@ export class Engine {
       candidates: state.candidates ?? { memory: [], profile: [] },
       toolTrace: Array.isArray(state.toolTrace) ? state.toolTrace : [],
       review: reviewInfo,
+      ...(reviewState ? { stateReview: reviewState } : {}),
       diagnostics: {
         model: config.ai?.model ?? null,
         toolCalls: Number.isInteger(state.toolCalls) ? state.toolCalls : 0,

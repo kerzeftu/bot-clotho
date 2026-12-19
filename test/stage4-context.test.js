@@ -39,6 +39,20 @@ const GROUP_ROUTE = Object.freeze({
 });
 const PRIVATE_ROUTE_ID = routeKey(PRIVATE_ROUTE);
 const GROUP_ROUTE_ID = routeKey(GROUP_ROUTE);
+const CONTEXT_TEST_PERSONA = Object.freeze({
+  id: "stage4-context-test",
+  name: "测试人格",
+  systemPrompt: "你是上下文预算测试用的助手。",
+  preferences: [],
+  opinions: [],
+  firstContactTemplates: null,
+  goodnightTemplates: null,
+  source: "test",
+  packagePath: null,
+  warning: null,
+  fallback: false,
+  studio: null,
+});
 
 let caseSeq = 0;
 let eventSeq = 0;
@@ -168,6 +182,7 @@ async function createCase(label, { overrides = {}, chat, webSearch } = {}) {
       readGate: gate,
       sources,
       chat: chatFn,
+      personaLoader: async () => CONTEXT_TEST_PERSONA,
       ...(webSearch ? { webSearch } : {}),
     },
   });

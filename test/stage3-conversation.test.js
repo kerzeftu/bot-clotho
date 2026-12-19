@@ -229,7 +229,10 @@ async function prepareReplySource(store, event, assistantText) {
   return unitId;
 }
 
-function fakeReadGate({ identityId = "id-1", routeId = "route-1" } = {}) {
+function fakeReadGate({
+  identityId = "id-1",
+  routeId = routeKey(stage3Route()),
+} = {}) {
   const access = {
     actor: { identityId, linkId: null, refs: [] },
     route: stage3Route(),

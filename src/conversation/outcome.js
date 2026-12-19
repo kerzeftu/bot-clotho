@@ -156,6 +156,8 @@ export function normalizeGenerationOutcome(raw) {
   const candidates = normalizeCandidates(raw.candidates);
   const toolTrace = normalizeToolTrace(raw.toolTrace);
   const review = normalizeReview(raw.review);
+  const stateReview = isRecord(raw.stateReview) ? raw.stateReview : null;
+  const stateReviewField = stateReview ? { stateReview } : {};
   const diagnostics = isRecord(raw.diagnostics) ? { ...raw.diagnostics } : {};
 
   if (kind === "silent") {
@@ -178,6 +180,7 @@ export function normalizeGenerationOutcome(raw) {
       candidates,
       toolTrace,
       review,
+      ...stateReviewField,
       diagnostics,
     });
   }
@@ -200,6 +203,7 @@ export function normalizeGenerationOutcome(raw) {
       candidates,
       toolTrace,
       review,
+      ...stateReviewField,
       diagnostics,
     });
   }
@@ -237,8 +241,22 @@ export function normalizeGenerationOutcome(raw) {
     candidates,
     toolTrace,
     review,
+    ...stateReviewField,
     diagnostics,
   });
+}
+
+/**
+ * GenerationOutcome.review 是审校摘要 metadata；会话状态更新只接受
+ * runReviewDraft 产出的完整 review（含 globalEmotion），避免 metadata 被误用。
+ */
+export function conversationStateReviewFor(outcome) {
+  const review = outcome?.stateReview;
+  return isRecord(review) &&
+    isRecord(review.globalEmotion) &&
+    typeof review.globalEmotion.action === "string"
+    ? review
+    : null;
 }
 
 export function createReplyOutcome({ text = "", faces = [], images = [], media = [], ...rest } = {}) {

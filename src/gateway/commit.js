@@ -37,9 +37,9 @@ function understandingOptions(engine, turn) {
   };
 }
 
-function updateConversationState(engine, turn) {
+async function updateConversationState(engine, turn) {
   try {
-    return engine.conversationState.updateTurn({
+    await engine.conversationState.updateTurn({
       conversationKey: turn.stateKey,
       event: turn.event,
       config: turn.config,
@@ -52,10 +52,11 @@ function updateConversationState(engine, turn) {
         ? () => engine._commitAccessCurrent(turn.event, turn.access, turn.sourceSnapshot)
         : null,
     });
-  } catch {
-    engine._logWarning("保存会话短期状态失败");
+  } catch (error) {
+    engine._logWarning("保存会话短期状态失败", error);
     return undefined;
   }
+  return undefined;
 }
 
 async function evidenceKeysFor(engine, turn) {

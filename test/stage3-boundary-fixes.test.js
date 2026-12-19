@@ -340,6 +340,7 @@ test("F3 真实 replyFlow 从入口到慢发送/提交持有同一 passive 工�
       firstSendStarted.resolve();
       await releaseFirst.promise;
       assert.deepEqual(state.commits, [], "发送完成前不得先提交历史");
+      return { message_id: "stage3-first-sent" };
     },
   };
   const secondAdapter = {
@@ -348,6 +349,7 @@ test("F3 真实 replyFlow 从入口到慢发送/提交持有同一 passive 工�
       const work = hub.currentWork();
       assert.equal(work?.origin?.event?.id, second.id);
       state.sends.push(`second:${reply.text}`);
+      return { message_id: "stage3-second-sent" };
     },
   };
 
@@ -382,6 +384,7 @@ test("F4 名单受限的危险来源只在真实入口走本地支持，其余�
     send: async (_target, reply) => {
       sent.push(reply.text);
       assert.equal(hub.currentWork()?.support?.mode, "local_support");
+      return { message_id: `stage3-local-${sent.length}` };
     },
   };
   const flow = makeFlow({ config, hub, adapter, state });

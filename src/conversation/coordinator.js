@@ -420,6 +420,8 @@ export function createConversationCoordinator(deps = {}) {
               actions: outcome.actions ?? [],
               candidates: outcome.candidates ?? { memory: [], profile: [] },
               toolTrace: outcome.toolTrace ?? [],
+              review: outcome.review,
+              ...(outcome.stateReview ? { stateReview: outcome.stateReview } : {}),
               diagnostics: outcome.diagnostics ?? {},
             });
           }

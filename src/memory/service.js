@@ -590,7 +590,11 @@ export class MemoryService {
       });
       if (requested) {
         const order = new Map(requested.map((key, index) => [key, index]));
-        items.sort((a, b) => (order.get(a.key) ?? 9999) - (order.get(b.key) ?? 9999) || b.revision - a.revision);
+        items.sort((a, b) =>
+          (order.get(a.key) ?? 9999) - (order.get(b.key) ?? 9999)
+          || (b.importance ?? 0) - (a.importance ?? 0)
+          || b.revision - a.revision
+          || String(a.memoryId).localeCompare(String(b.memoryId)));
       } else {
         items.sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0) || b.revision - a.revision || String(a.memoryId).localeCompare(String(b.memoryId)));
       }
