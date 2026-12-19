@@ -6,8 +6,20 @@ import { buildContext, contextMaxChars, DEFAULT_CONTEXT_MAX_CHARS } from "../cha
 import { historyLimitFor } from "../chat/history.js";
 import { understandingScopeKey } from "../user-understanding.js";
 import { createReadAdapter } from "./read-adapter.js";
+import { isApplicableExperience } from "../evolution/experience-candidate.js";
 
 const PROMPT_SCHEMA_VERSION = 1;
+
+function applicableExperiences(items, options, access) {
+  const scope = options.experienceScope ?? access?.scopeKey ?? options.event?.scopeKey ?? null;
+  const owner = options.experienceOwner ?? null;
+  const context = options.experienceContext ?? {};
+  return (Array.isArray(items) ? items : []).filter((item) =>
+    item?.experienceCandidate
+      ? isApplicableExperience(item.experienceCandidate, { scope, owner, context })
+      : true,
+  );
+}
 const MEMORY_TYPE_LABELS = {
   personal: "个人",
   preference: "偏好",
@@ -262,9 +274,13 @@ export class ContextBuilder {
             asOf: options.asOf ?? null,
             includeCandidate: false,
           });
-          const items = Array.isArray(result?.items)
-            ? result.items.filter((item) => item && item.status === "confirmed")
-            : [];
+          const items = applicableExperiences(
+            Array.isArray(result?.items)
+              ? result.items.filter((item) => item && item.status === "confirmed")
+              : [],
+            options,
+            access,
+          );
           const text = items.length
             ? items
                 .map(

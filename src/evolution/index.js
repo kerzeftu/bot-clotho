@@ -32,3 +32,7 @@ export {
   weekWindowOfLocalDate,
 } from "./week.js";
 export { ensureEvolutionSchema, mainSql as EVOLUTION_MAIN_SQL } from "../storage/migrations/018-evolution.js";
+export {
+  normalizeExperienceCandidate,
+  isApplicableExperience,
+} from "./experience-candidate.js";
