@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createConversationCoordinator } from "../src/conversation/coordinator.js";
-import { reviewDraft } from "../src/chat/review.js";
+import { deliveryGuidanceFromReview, reviewDraft } from "../src/chat/review.js";
 
 function makeEvent(id, text = "hello") {
   return {
@@ -378,6 +378,13 @@ test("explicit acknowledgement supplements the active turn instead of cancelling
   assert.equal(result.status, "sent");
   assert.equal(log.generate, 1);
   assert.equal(log.deliver, 1);
+});
+
+test("delivery guidance requires exact ordered source text", () => {
+  const review = { delivery: { mode: "semantic_units", units: ["先说。", "再说。"], pause: "short" } };
+  assert.deepEqual(deliveryGuidanceFromReview(review, "先说。再说。"), review.delivery);
+  assert.equal(deliveryGuidanceFromReview(review, "改写。再说。"), null);
+  assert.equal(deliveryGuidanceFromReview({ delivery: { mode: "semantic_units", units: ["先说。"] } }, "先说。"), null);
 });
 
 test("reviewDraft skips in cost mode and falls back to the original draft on failure", async () => {

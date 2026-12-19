@@ -94,6 +94,38 @@ test("gateway strategy segments existing sentences without rewriting text", () =
   assert.equal(plan.warnings.includes("segmented_by_strategy"), true);
 });
 
+test("review delivery guidance creates traceable semantic units before natural fallback", () => {
+  const text = "先说到这里。等你方便了再继续聊。";
+  const plan = buildExpressionPlan({
+    text,
+    strategy: {
+      present: true,
+      segmentation: "natural",
+      maxSegments: 4,
+      delivery: { mode: "semantic_units", units: ["先说到这里。", "等你方便了再继续聊。"], pause: "short" },
+    },
+    maxUnits: 4,
+    now: 1_000,
+  });
+  assert.deepEqual(plan.units.filter((unit) => unit.kind === "text").map((unit) => unit.payload.text), [
+    "先说到这里。",
+    "等你方便了再继续聊。",
+  ]);
+  assert.equal(plan.warnings.includes("segmented_by_guidance"), true);
+});
+
+test("untraceable delivery guidance safely falls back to original text", () => {
+  const text = "先说到这里。等你方便了再继续聊。";
+  const plan = buildExpressionPlan({
+    text,
+    strategy: { present: true, delivery: { mode: "semantic_units", units: ["改写后的第一段", "第二段"] } },
+    maxUnits: 4,
+    now: 1_000,
+  });
+  assert.deepEqual(plan.units.filter((unit) => unit.kind === "text").map((unit) => unit.payload.text), [text]);
+  assert.equal(plan.warnings.includes("guidance_untraceable"), true);
+});
+
 test("invalid gateway strategy falls back to legacy behavior", () => {
   const normalized = normalizeExpressionStrategy({ present: true, segmentation: "invalid" });
   assert.equal(normalized.segmentation, "unset");

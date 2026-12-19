@@ -560,10 +560,27 @@ export function buildExpressionPlan({
     units.push({ kind: "face", payload: { faceId }, provenance: "tool" });
   }
   units.push(...collectMedia({ media, images }, access, warnings));
-  // 表达策略只改变文本单元的“分段形态”：按已有句末标点原样切片，
+  // 先消费已通过 review 严格校验的 semantic units；否则只按已有句末标点原样切片。
   // 不改写正文、标点或资源；分段数量必须留在剩余 maxUnits 预算内。
   let strategySegmented = false;
-  if (expressionStrategy.present && expressionStrategy.segmentation === "natural" && !verbatimText) {
+  const guided = expressionStrategy.delivery;
+  if (!verbatimText && guided?.mode === "semantic_units" && guided.units.length > 1) {
+    const guidedText = guided.units.join("");
+    const textIndex = units.findIndex((unit) => unit.kind === "text");
+    if (textIndex >= 0 && guidedText === units[textIndex].payload.text && guided.units.length <= maxUnits) {
+      const original = units[textIndex];
+      units.splice(textIndex, 1, ...guided.units.map((piece) => ({
+        ...original,
+        payload: { text: piece },
+        provenance: "review",
+      })));
+      strategySegmented = true;
+      warnings.push("segmented_by_guidance");
+    } else if (guidedText !== units[textIndex]?.payload?.text) {
+      warnings.push("guidance_untraceable");
+    }
+  }
+  if (!strategySegmented && expressionStrategy.present && expressionStrategy.segmentation === "natural" && !verbatimText) {
     let remainingUnits = maxUnits - units.length;
     if (remainingUnits > 0) {
       const segmentedUnits = [];

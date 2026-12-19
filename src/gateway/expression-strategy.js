@@ -22,6 +22,7 @@ export const DEFAULT_EXPRESSION_STRATEGY = Object.freeze({
   maxSegments: 2,
   pause: null,
   punctuation: "preserve",
+  delivery: null,
 });
 
 function isPlainObject(value) {
@@ -158,7 +159,12 @@ export function normalizeExpressionStrategy(raw) {
   if (!base) {
     return DEFAULT_EXPRESSION_STRATEGY;
   }
-  const delivery = isPlainObject(base.delivery) ? base.delivery : null;
+  const guidance = isPlainObject(base.delivery) && Array.isArray(base.delivery.units)
+    ? base.delivery
+    : null;
+  const delivery = guidance && guidance.units.every((unit) => typeof unit === "string")
+    ? Object.freeze({ mode: guidance.mode, units: Object.freeze([...guidance.units]), pause: guidance.pause ?? "none" })
+    : null;
   const source = delivery ? { ...base, ...delivery } : base;
   const explicitPresent = typeof base.present === "boolean" ? base.present : null;
   let recognized = 0;
@@ -222,5 +228,6 @@ export function normalizeExpressionStrategy(raw) {
     maxSegments: maxSegments ?? 2,
     pause,
     punctuation: "preserve",
+    delivery,
   });
 }

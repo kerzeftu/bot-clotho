@@ -2316,6 +2316,9 @@ export class Engine {
           sourceSnapshot,
           sourceEventIds: sourceEventIdList,
           typo: typoAllowed ? { probability: typoProbability } : null,
+          strategy: stateReview?.delivery
+            ? { ...expressionStrategy, delivery: stateReview.delivery }
+            : expressionStrategy,
         });
         if (expression.error) {
           return {

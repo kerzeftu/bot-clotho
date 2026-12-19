@@ -5,6 +5,25 @@ import { CONVERSATION_REVIEW_CONTRACT } from "../style.js";
 
 export const QUALITY_MODES = Object.freeze(["cost", "review"]);
 
+const DELIVERY_MODES = new Set(["single", "semantic_units", "fallback"]);
+
+function normalizeDeliveryGuidance(raw, draftText) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const mode = typeof raw.mode === "string" && DELIVERY_MODES.has(raw.mode) ? raw.mode : null;
+  const units = Array.isArray(raw.units)
+    ? raw.units.filter((unit) => typeof unit === "string" && unit.trim()).map((unit) => unit.trim())
+    : [];
+  if (!mode || units.length === 0 || units.length > 8) return null;
+  if (mode === "semantic_units" && units.length < 2) return null;
+  if (units.join("") !== String(draftText ?? "").trim()) return null;
+  const pause = ["short", "natural", "none"].includes(raw.pause) ? raw.pause : "none";
+  return Object.freeze({ mode, units: Object.freeze(units), pause });
+}
+
+export function deliveryGuidanceFromReview(review, draftText) {
+  return normalizeDeliveryGuidance(review?.delivery, draftText);
+}
+
 export function resolveQualityMode(config) {
   return config?.chat?.qualityMode === "review" ? "review" : "cost";
 }
@@ -88,7 +107,11 @@ export async function reviewDraft({
     const fenced = content.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu);
     if (fenced) content = fenced[1].trim();
     if (!content) return null;
-    return normalizeConversationReview(JSON.parse(content), event.text);
+    const parsed = JSON.parse(content);
+    const normalized = normalizeConversationReview(parsed, event.text);
+    if (!normalized) return null;
+    const delivery = normalizeDeliveryGuidance(parsed.delivery, draftText);
+    return delivery ? { ...normalized, delivery } : normalized;
   } catch (error) {
     if (reviewCancelled(error, signal)) throw error;
     return null;

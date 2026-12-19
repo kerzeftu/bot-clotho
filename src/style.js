@@ -58,6 +58,11 @@ export const CONVERSATION_REVIEW_CONTRACT = `【单次回复审校，独立于�
     "boundary": "none|nickname|joke|topic|contact_frequency",
     "relationship_signal": "none|warm|boundary_set"
   },
+  "delivery": {
+    "mode": "single|semantic_units|fallback",
+    "units": ["只允许按原回复顺序切出的完整文本单元"],
+    "pause": "short|natural|none"
+  },
   "globalEmotion": {
     "action": "neutral|improved|playful|warm|hurt|tired|stressed|excited",
     "happiness": 0.0,
