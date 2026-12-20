@@ -1158,11 +1158,7 @@ function validateInputMedia(config) {
   ) {
     throw new TypeError("inputMedia.vision.maxOutputChars 必须是 1..4000 的整数");
   }
-  if (media.enabled && !media.asr.enabled && !media.vision.enabled) {
-    throw new TypeError(
-      "inputMedia.enabled 为 true 时至少启用 asr 或 vision，不能空开",
-    );
-  }
+  // 仅开启总开关时允许主聊天看图，不隐式启用额外的付费提取。
   if (
     media.enabled &&
     config.budget.currency === null &&

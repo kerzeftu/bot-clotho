@@ -776,6 +776,7 @@ export function createToolRuntime({
       state.media.push({
         dataUrl: claimed.dataUrl,
         resource: claimed.resource ?? null,
+        explicitSticker: explicitSticker === true,
       });
       state.stickerSent = true;
       state.actionResults.push(`已加入本次回复：表情包（${claimed.entry.summary}）。`);

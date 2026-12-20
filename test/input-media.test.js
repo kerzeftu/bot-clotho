@@ -758,7 +758,7 @@ test("engine consumes weak media and commit still records sent history", async (
   );
   assert.equal(result.turn.weakMedia, true);
   assert.equal(seenMessages.length, 1);
-  assert.equal(seenMessages[0].imageUrls.length, 2);
+  assert.deepEqual(seenMessages[0].imageUrls, [], "no hydrated images: never forward attachment URLs");
   const serialized = JSON.stringify(seenMessages[0].messages);
   assert.match(serialized, /本轮输入媒体/u);
   assert.match(serialized, /未确认/u);
@@ -910,7 +910,7 @@ test("unconfirmed weak media hard-blocks generation tools end to end", async (t)
         },
       },
     });
-    const result = await engine._runAI(event({ text: "生成一张图" }), config, []);
+    const result = await engine._runAI(event({ text: "生成一张图", sourceEventIds: ["m1"] }), config, []);
     return { result, generationCalls };
   };
 

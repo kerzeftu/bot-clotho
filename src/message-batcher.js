@@ -1,4 +1,29 @@
-import { routeForEvent } from "./core/conversation.js";
+import { eventSourceIds, routeForEvent } from "./core/conversation.js";
+
+// 不把上游自带字段当作来源凭据；批次内按原消息和同类位置寻址。
+const origins = new WeakMap();
+export function mediaOrigin(item) {
+  return origins.get(item);
+}
+
+function mergeMedia(events, field) {
+  return events.flatMap((event) => {
+    const counts = new Map();
+    if (!Array.isArray(event?.[field])) return [];
+    return event[field].map((item) => {
+      if (!item || typeof item !== "object") return item;
+      const kind = item.type === "record" ? "voice" : item.type;
+      const index = counts.get(kind) ?? 0;
+      counts.set(kind, index + 1);
+      const copy = { ...item };
+      origins.set(copy, origins.get(item) ?? {
+        platformMessageId: String(event.fact?.platformEventId ?? event.id ?? ""),
+        eventIds: eventSourceIds(event), index,
+      });
+      return copy;
+    });
+  });
+}
 
 const DEFAULT_SILENT_MS = 2_000;
 const MAX_SEEN_EVENTS = 2_000;
@@ -151,14 +176,11 @@ export function mergeEvents(events) {
   const texts = events
     .map((event) => String(event?.text ?? "").trim())
     .filter(Boolean);
-  const attachments = events.flatMap((event) =>
-    Array.isArray(event?.attachments) ? event.attachments : [],
-  );
+  const attachments = mergeMedia(events, "attachments");
+  const inputMedia = mergeMedia(events, "inputMedia");
   const mergedSourceIds = [];
   for (const event of events) {
-    const sourceIds = Array.isArray(event?.sourceEventIds)
-      ? event.sourceEventIds
-      : [];
+    const sourceIds = eventSourceIds(event);
     for (const sourceId of sourceIds) {
       if (typeof sourceId === "string" && sourceId && !mergedSourceIds.includes(sourceId)) {
         mergedSourceIds.push(sourceId);
@@ -175,6 +197,7 @@ export function mergeEvents(events) {
     id: mergedId,
     text: texts.join("\n"),
     attachments,
+    ...(inputMedia.length ? { inputMedia } : {}),
     timestamp: last?.timestamp ?? new Date().toISOString(),
     mergedCount: events.length,
     ...(mergedSourceIds.length ? { sourceEventIds: mergedSourceIds } : {}),

@@ -6,6 +6,7 @@
  * 不得从这里再生成/投递/提交一轮对话。
  */
 
+import { sourceKeysForMedia } from "../input-media/origin.js";
 import { conversationStateKey } from "../conversation-state.js";
 import {
   conversationKeyFor,
@@ -554,6 +555,36 @@ export async function prepareCoordinatorTurn(
       }
     }
   }
+  let persona;
+  let personaResolution = null;
+  if (engine.personaRuntime) {
+    let resolved;
+    try {
+      resolved = await engine.personaRuntime.resolve({
+        accountId: null,
+        routeId: routeIdForEvent(event) ?? null,
+        purpose: "chat",
+        pinned: options.personaPinned ?? null,
+      });
+    } catch {
+      engine._logWarning?.("人格解析失败，已抑制本回合");
+    }
+    if (!resolved?.ok) {
+      return { suppressed: true, reason: resolved?.code ?? "persona_unavailable", commit: true };
+    }
+    personaResolution = resolved.value;
+    persona = personaResolution.snapshot;
+    if (engine.readGate) {
+      access = await engine.readGate.access({ event, purpose: "chat", persona });
+      if (!access) return { suppressed: true, reason: "read_denied", commit: true };
+      planInputBase.access = access;
+      planInputBase.inputVersion = access.identityVersion ?? 0;
+      planInputBase.accessVersion = access.permissionVersion ?? 0;
+      planInputBase.route = access.route ?? planInputBase.route;
+    }
+  } else {
+    persona = await engine.personaLoader({ config, warn: (message) => engine._logWarning?.(message) });
+  }
   const incomingSticker =
     typeof engine._hasSticker === "function" ? engine._hasSticker(event) : false;
 
@@ -574,6 +605,8 @@ export async function prepareCoordinatorTurn(
         Promise.resolve(
           engine.stickers.observe(event, config, {
             access: stickerAccess,
+            readGate: engine.readGate,
+            personaSnapshot: persona,
             sourceKeys,
             sourceEventIds: sourceIdList,
           }),
@@ -649,7 +682,7 @@ export async function prepareCoordinatorTurn(
         history,
         config,
         stickerTags,
-        sticker,
+        sticker: sticker && { ...sticker, imageUrl: null },
         signal,
         scope,
         route: routeForEvent(event),
@@ -718,7 +751,7 @@ export async function prepareCoordinatorTurn(
 
   const mediaSourceKeys =
     engine.readGate && access
-      ? engine.readGate.sourceKeysForEventIds(sourceIdList) ?? []
+      ? await sourceKeysForMedia(engine.readGate, sourceIdList)
       : [];
   let inputMediaContext = null;
   if (engine.inputMedia && access) {
@@ -727,6 +760,7 @@ export async function prepareCoordinatorTurn(
         event,
         access,
         sourceKeys: mediaSourceKeys,
+        readGate: engine.readGate,
         config,
         signal,
       });
@@ -736,52 +770,6 @@ export async function prepareCoordinatorTurn(
     }
   }
   const weakMedia = inputMediaContext?.weak === true;
-  let persona;
-  let personaResolution = null;
-  if (engine.personaRuntime) {
-    let resolved;
-    try {
-      resolved = await engine.personaRuntime.resolve({
-        accountId: null,
-        routeId: routeIdForEvent(event) ?? null,
-        purpose: "chat",
-        pinned: options.personaPinned ?? null,
-      });
-    } catch (error) {
-      engine._logWarning?.(`人格解析失败：${error?.message ?? "unknown"}`);
-      resolved = null;
-    }
-    if (!resolved?.ok) {
-      const reason = resolved?.code ?? "persona_unavailable";
-      engine._logWarning?.(
-        `人格解析失败，已抑制本回合：${resolved?.message ?? reason}`,
-      );
-      return { suppressed: true, reason, commit: true };
-    }
-    personaResolution = resolved.value;
-    persona = personaResolution.snapshot;
-    if (engine.readGate) {
-      const accessWithPersona = await engine.readGate.access({
-        event,
-        purpose: "chat",
-        persona,
-      });
-      if (!accessWithPersona) {
-        engine._logWarning?.("人格解析后读取权限失效，已抑制本回合");
-        return { suppressed: true, reason: "read_denied", commit: true };
-      }
-      access = accessWithPersona;
-      planInputBase.access = access;
-      planInputBase.inputVersion = access.identityVersion ?? 0;
-      planInputBase.accessVersion = access.permissionVersion ?? 0;
-      planInputBase.route = access.route ?? planInputBase.route;
-    }
-  } else {
-    persona = await engine.personaLoader({
-      config,
-      warn: (message) => engine._logWarning?.(message),
-    });
-  }
   let evidenceSnapshot = null;
   let evidenceKeys = [];
   if (engine.readGate && access) {
@@ -1084,8 +1072,8 @@ export async function prepareCoordinatorTurn(
     },
   });
 
-  // 每轮最多 2 张图：旧直传与受控输入媒体解析共用同一上限。
-  let inputImages = Array.isArray(event.images) ? event.images.slice(0, 2) : [];
+  // 仅从已授权资源临时取图，不能回退到事件 URL。
+  let inputImages = [];
   if (
     engine.inputMedia &&
     access &&

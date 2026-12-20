@@ -234,7 +234,11 @@ export function bodyFromOneBotReply(reply) {
     if (id) segments.push({ type: "face", data: { id } });
   }
   for (const image of normalized.images) {
-    const file = String(image ?? "").trim();
+    // Only convert hydrated inline images at the OneBot wire boundary.
+    const file = String(image ?? "").trim().replace(
+      /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/]+={0,2})$/iu,
+      "base64://$1",
+    );
     if (file) segments.push({ type: "image", data: { file } });
   }
   for (const audio of normalized.audios) {

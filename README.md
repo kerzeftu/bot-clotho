@@ -42,7 +42,8 @@ bot-clotho 是一个 Node.js ESM 项目。它连接 QQ/OneBot 通道、聊天模
 ### 通道与媒体
 
 - 支持官方 QQ 文本适配器，以及 OneBot 11 标准路径（NapCat、LuckyLilliaBot、Lagrange.OneBot 等）。不同后端的实际能力和版本兼容性需要单独核验。
-- 表情库、短 WAV/图片输入、PNG 生成和 WAV TTS 均有独立边界；媒体生成默认关闭，不复用聊天 Key 或 Qzone Cookie。
+- OneBot 看图：启用 `inputMedia.enabled`（默认关闭）后，主聊天模型每轮最多接收两张经授权的图片，可能产生模型费用。无需开启额外的 OCR；关闭或读取失败时不转发图片链接。主模型需支持图片。
+- 表情收藏独立于聊天看图。手动上传是公开素材，自动收藏仅限来源有效的原会话；选图不计为发送。PNG 生成和 WAV TTS 默认关闭，不复用聊天 Key 或 Qzone Cookie。
 - Qzone 发布与评论通过独立 Edge 处理，默认谨慎；原生 feed、帖子 like 和视频能力不可用或未实现。
 - 主动初见、群参与和晚安默认关闭；回访任务有固定过期时间，不会因为重启无限补发。
 

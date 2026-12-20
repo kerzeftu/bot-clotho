@@ -102,6 +102,7 @@ import { MediaGenerationStore } from "./media-generation/store.js";
 import { createMediaGenerationService } from "./media-generation/service.js";
 import { Store } from "./store.js";
 import {
+  conversationKeyFor,
   eventSourceIds,
   routeForEvent,
   routeFromConversationKey,
@@ -243,7 +244,20 @@ export function createLegacyReplyFlow({
   isTakeover = null,
   verifyResource = null,
   hydrateResource = null,
+  stickers = null,
 }) {
+  async function noteSticker(event, unit, info) {
+    if (!stickers || unit.kind !== "image" || unit.resource?.kind !== "sticker" || !info.unitId) return;
+    try {
+      await stickers.recordSent({
+        id: unit.resource.id, unitId: info.unitId,
+        sessionId: conversationKeyFor(event), at: Date.now(),
+      });
+    } catch (error) {
+      // The journal already confirmed this send. Projection failure cannot undo it.
+      safeLog(logger, "warn", "sticker usage projection failed", error);
+    }
+  }
   if (typeof getConfig !== "function") throw new TypeError("getConfig 必须是函数");
   if (!engine || typeof engine.handle !== "function") {
     throw new TypeError("engine 必须提供 handle");
@@ -525,18 +539,12 @@ export function createLegacyReplyFlow({
             await engine.beforeDelivery(reply);
           }
         },
-        afterUnitSent: afterSegmentSent
-          ? async (unit, info) => {
-              await afterSegmentSent(
-                {
-                  index: unit.index,
-                  total: unit.total,
-                  text: info.assistantText ?? "",
-                },
-                info,
-              );
-            }
-          : null,
+        afterUnitSent: async (unit, info) => {
+          await noteSticker(event, unit, info);
+          await afterSegmentSent?.({
+            index: unit.index, total: unit.total, text: info.assistantText ?? "",
+          }, info);
+        },
         onStatus: notify,
         verifyResource: verifyResource
           ? (unit) => verifyResource(unit, planAccess)
@@ -712,6 +720,7 @@ export function createLegacyReplyFlow({
           await engine.beforeDelivery(reply);
         }
       },
+      afterUnitSent: (unit, info) => noteSticker(event, unit, info),
       onStatus: notify,
       verifyResource: verifyResource
         ? (unit) => verifyResource(unit, access ?? null)
@@ -2779,6 +2788,7 @@ async function main() {
     isTakeover: routeInTakeover,
     verifyResource: resourceAuthority.verifyResource,
     hydrateResource: resourceAuthority.hydrateResource,
+    stickers,
     runPassive: runStage3Passive,
   });
   // 04-Conversation：普通消息与本机用户消息的唯一生成/投递/提交入口。
