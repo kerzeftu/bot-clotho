@@ -11,6 +11,12 @@ import { defaultConfig } from "../src/config.js";
 import { conversationKeyFor, deliveryKeyFor } from "../src/core/conversation.js";
 import { routeKey } from "../src/core/keys.js";
 import { Engine } from "../src/engine.js";
+import { createConversationCoordinator } from "../src/conversation/coordinator.js";
+import { prepareCoordinatorTurn } from "../src/compat/conversation.js";
+import { mergeEvents } from "../src/message-batcher.js";
+import { InputMediaService } from "../src/input-media/service.js";
+import { InputMediaStore } from "../src/input-media/store.js";
+import { ResourceRepository } from "../src/resources/repository.js";
 import {
   ConversationDeliveryQueue,
   deliveryCapabilities,
@@ -159,7 +165,8 @@ async function createCase(label, replyContent) {
     services: {
       readGate: gate,
       sources,
-      chat: async ({ messages }) => {
+      chat: async ({ messages, imageUrls }) => {
+        stats.imageUrls = imageUrls;
         stats.chatCalls += 1;
         stats.replies.push(messages);
         return {
@@ -224,10 +231,65 @@ function flowFor(c, { engine = c.engine, activity = null } = {}) {
       clear: async () => {},
     },
     journal: new DeliveryRepository(c.storage),
+    stickers: c.stickers,
     governance: { hub: c.hub, gate: c.runtimeGate },
     readGate: c.gate,
     logger: c.logger ?? quietLogger,
     isTakeover: async () => false,
+  });
+}
+
+for (const mode of ["pure", "merged", "disabled", "revoked"]) {
+  test(`Coordinator 首次图片与来源隔离：${mode}`, async (t) => {
+    const c = await createCase(`media-${mode}`, "看到了");
+    t.after(() => c.close());
+    c.config.inputMedia.enabled = mode !== "disabled";
+    c.config.chatExit.enabled = false;
+    let downloads = 0;
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z4xQAAAAASUVORK5CYII=", "base64");
+    const resources = new ResourceRepository({
+      storage: c.storage, root: c.dir, sourceRecords: keys => c.sources.sourceRecords(keys),
+      lookupImpl: async () => [{ address: "93.184.216.34" }],
+      fetchImpl: async () => {
+        downloads++;
+        return new Response(png, { headers: { "content-type": "image/png" } });
+      },
+    });
+    await resources.init();
+    const first = makeFact("", "photo");
+    const second = makeFact("这是什么", "question");
+    await observe(c, first);
+    await observe(c, second);
+    const photo = botEvent(first);
+    photo.attachments = photo.inputMedia = [{ type: "image", url: "https://example.com/test.png" }];
+    const event = mode === "pure" ? photo : mergeEvents([photo, botEvent(second)]);
+    event.images = ["https://example.com/never-forward"];
+    const keys = await c.gate.sourceKeysForEventIds(photo.sourceEventIds);
+    assert.equal(keys.length, 1);
+    const media = new InputMediaService({ resources, sources: c.sources, store: new InputMediaStore(c.storage) });
+    c.engine.inputMedia = media;
+    let registered;
+    const resolve = media.resolveImages.bind(media);
+    media.resolveImages = async (args) => {
+      registered = await resources.getMetadata({ id: args.resourceIds[0], access: args.access });
+      if (mode === "revoked") {
+        const revoked = await c.sources.invalidate({ operationId: "revoke-photo", kind: "recall", sourceKeys: keys });
+        if (!revoked.ok) throw new Error(revoked.message);
+      }
+      return resolve(args);
+    };
+    const coordinator = createConversationCoordinator({
+      getConfig: () => c.config, engine: c.engine,
+      prepare: (req, ctx) => prepareCoordinatorTurn(c.engine, { ...ctx, event: req.event, options: {} }),
+      deliver: async () => ({ status: "sent", sentUnits: [{ kind: "text", text: "看到了" }] }),
+      commit: async () => true, logger: c.logger,
+    });
+    const result = await coordinator.submit({ event });
+    const diagnostic = JSON.stringify([result, c.logged]);
+    assert.equal(downloads, mode === "disabled" ? 0 : 1, diagnostic);
+    if (mode !== "disabled") assert.deepEqual(registered?.resource?.sourceKeys, keys, diagnostic);
+    if (mode === "revoked") assert.equal(c.stats.imageUrls?.length ?? 0, 0);
+    else assert.deepEqual(c.stats.imageUrls, mode === "disabled" ? [] : [`data:image/png;base64,${png.toString("base64")}`], diagnostic);
   });
 }
 
@@ -591,6 +653,8 @@ test("合法无计划旧回复仍走兼容文本计划，不泄漏结构信封",
 test("ChatExit 表情经兼容计划按图片单元发送并清理活动计时", async () => {
   const c = await createCase("chat-exit", envelope(["不会被使用"]));
   try {
+    const receipts = [];
+    c.stickers = { recordSent: async receipt => receipts.push(receipt) };
     const fact = makeFact("拜拜，去睡了", "s5b-exit-1");
     await observe(c, fact);
     const event = botEvent(fact);
@@ -648,6 +712,9 @@ test("ChatExit 表情经兼容计划按图片单元发送并清理活动计时",
     assert.deepEqual(sent[0].images, [IMAGE_DATA_URL]);
     assert.deepEqual(sent[0].faces, []);
     assert.equal(cleared.length, 1, "确认发送后才清理活动计时");
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].sessionId, conversationKeyFor(event));
+    assert.equal(receipts[0].unitId, unitsForPlan(c.storage)[0].id);
 
     const units = unitsForPlan(c.storage);
     assert.deepEqual(

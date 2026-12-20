@@ -32,7 +32,12 @@ const DEFAULT_PUBLIC_DIR = path.resolve(MODULE_DIR, "..", "public");
 const OWNER_ID = "local-owner";
 const MAX_JSON_BYTES = 512 * 1024;
 const MAX_BACKUP_UPLOAD_BYTES = 64 * 1024 * 1024;
-const MAX_STICKER_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_STICKER_METADATA_BYTES = 16 * 1024;
+
+export function stickerUploadLimits(config) {
+  const raw = Math.min(config?.stickers?.maxFileSizeBytes ?? 4 * 1024 * 1024, 8 * 1024 * 1024);
+  return { raw, body: 4 * Math.ceil(raw / 3) + MAX_STICKER_METADATA_BYTES };
+}
 const MAX_TEXT_BYTES = 20 * 1024;
 const STATIC_TYPES = new Map([
   [".html", "text/html; charset=utf-8"],
@@ -1575,7 +1580,8 @@ export function createWebServer({
         if (!stickers || typeof stickers.addUploaded !== "function") {
           throw new RequestError(503, "表情库模块不可用", "STICKERS_UNAVAILABLE");
         }
-        const body = await readJsonBody(req, MAX_STICKER_UPLOAD_BYTES);
+        const limits = stickerUploadLimits(await getConfig());
+        const body = await readJsonBody(req, limits.body);
         if (!plainObject(body)) {
           throw new RequestError(400, "上传请求格式错误", "VALIDATION_ERROR");
         }
@@ -1586,10 +1592,16 @@ export function createWebServer({
         const raw = typeof body.data === "string" ? body.data : "";
         const encoded = (raw.startsWith("data:") ? raw.slice(raw.indexOf(",") + 1) : raw)
           .replace(/\s+/gu, "");
-        if (!encoded || !/^[A-Za-z0-9+/=]+$/u.test(encoded)) {
+        if (Buffer.byteLength(JSON.stringify({ ...body, data: "" })) > MAX_STICKER_METADATA_BYTES) {
+          throw new RequestError(413, "表情上传说明与标签合计过长", "METADATA_TOO_LARGE");
+        }
+        if (!encoded || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded)) {
           throw new RequestError(400, "图片数据无效", "VALIDATION_ERROR");
         }
         const bytes = Buffer.from(encoded, "base64");
+        if (bytes.length > limits.raw) {
+          throw new RequestError(413, `表情原图不能超过 ${limits.raw} 字节`, "IMAGE_TOO_LARGE");
+        }
         const summary = typeof body.summary === "string" ? body.summary.slice(0, 240) : "";
         const tags = Array.isArray(body.tags)
           ? body.tags

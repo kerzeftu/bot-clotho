@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import { eventSourceIds, routeIdForEvent } from "../core/conversation.js";
+import { resolveOrigin } from "./origin.js";
 import { inspectWav } from "../resources/audio.js";
 import { createInputMediaProvider } from "./provider.js";
 
@@ -187,10 +188,12 @@ export class InputMediaService {
   }
 
   #mediaFacts(event) {
-    const facts = Array.isArray(event?.inputMedia) ? event.inputMedia : [];
+    const facts = event.inputMedia?.length && Array.isArray(event.inputMedia)
+      ? event.inputMedia : (event.attachments ?? []).filter(item => item?.type === "image");
     return facts
       .filter((fact) => fact && typeof fact === "object")
       .map((fact) => ({
+        original: fact,
         type: String(fact.type ?? ""),
         url: typeof fact.url === "string" ? fact.url : null,
         fileName: typeof fact.fileName === "string" ? fact.fileName : null,
@@ -219,7 +222,7 @@ export class InputMediaService {
   /**
    * 生成当前轮媒体上下文；失败只返回本地占位，不阻断纯文字兼容。
    */
-  async prepare({ event, access, sourceKeys = [], config, signal = null } = {}) {
+  async prepare({ event, access, sourceKeys = [], config, signal = null, readGate = null } = {}) {
     const empty = { sections: [], artifactIds: [], imageResourceIds: [], weak: false };
     if (!event || !access || !config) return empty;
     if (event.channel !== "onebot") return empty;
@@ -257,7 +260,7 @@ export class InputMediaService {
     );
 
     if (!enabled) {
-      // 纯文字与旧直传图片保持原行为；语音至少给本地占位，避免模型瞎猜。
+      if (images.length) sections.push(this.#placeholder("disabled"));
       if (voices.length) {
         sections.push(
           voices[0].url ? this.#placeholder("disabled") : this.#placeholder("no_url"),
@@ -276,17 +279,21 @@ export class InputMediaService {
         sections.push(this.#placeholder("extra"));
         continue;
       }
-      const result = await this.#prepareImage({
-        ...common,
-        fact,
-        index,
-        visionEnabled,
-      });
+      const origin = await resolveOrigin(event, fact.original, readGate, keys, index);
+      if (!origin?.sourceKeys.length || !origin.platformMessageId) {
+        sections.push(this.#placeholder("no_access"));
+        continue;
+      }
+      const result = await this.#prepareImage({ ...common, ...origin, fact, visionEnabled });
       if (!result) {
         sections.push(this.#placeholder("download_failed"));
         continue;
       }
-      if (result.resourceId) imageResourceIds.push(result.resourceId);
+      if (result.resourceId) {
+        imageResourceIds.push(result.resourceId);
+        weak = true;
+        if (!result.section) sections.push(this.#placeholder("vision_disabled"));
+      }
       if (result.section) {
         sections.push(result.section);
         if (result.section.artifactId) artifactIds.push(result.section.artifactId);
@@ -304,7 +311,12 @@ export class InputMediaService {
         sections.push(this.#placeholder(fact.url ? "audio_disabled" : "no_url"));
         continue;
       }
-      const result = await this.#prepareAudio({ ...common, fact, index });
+      const origin = await resolveOrigin(event, fact.original, readGate, keys, index);
+      if (!origin?.sourceKeys.length || !origin.platformMessageId) {
+        sections.push(this.#placeholder("no_access"));
+        continue;
+      }
+      const result = await this.#prepareAudio({ ...common, ...origin, fact });
       if (!result) {
         sections.push(this.#placeholder("provider_failed"));
         continue;

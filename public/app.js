@@ -5852,7 +5852,7 @@ async function uploadSticker() {
   if (file.size > maxBytes) {
     setInlineError(
       elements.stickerUploadError,
-      `图片不能超过 ${Math.round(maxBytes / 1024 / 1024)} MB。`,
+      `表情原图为 ${file.size} 字节，不能超过 ${maxBytes} 字节。`,
     );
     return;
   }

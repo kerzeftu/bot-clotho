@@ -3308,7 +3308,7 @@ test("engine skips automatic extraction when memory is disabled or already saved
   assert.equal(memoryCalls, 0);
 });
 
-test("only valid https image URLs are sent to the vision model", async (t) => {
+test("disabled media never forwards even valid https image URLs to the model", async (t) => {
   const { store } = await setupStore(t);
   let receivedImages;
   const engine = new Engine({
@@ -3332,7 +3332,7 @@ test("only valid https image URLs are sent to the vision model", async (t) => {
       ],
     }),
   );
-  assert.deepEqual(receivedImages, ["https://example.com/a.png"]);
+  assert.deepEqual(receivedImages, []);
 });
 
 test("ai chat uses a stable OpenAI-compatible endpoint and parses tools", async () => {

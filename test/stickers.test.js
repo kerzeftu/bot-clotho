@@ -259,6 +259,24 @@ async function collectOne(library) {
   return result;
 }
 
+test("same bytes in two routes have independent sources and confirmed usage survives restart", async (t) => {
+  const { root, library } = await fixture(t);
+  const observe = (routeId) => library.observe(stickerEvent(), config(), {
+    access: { routeId }, sourceKeys: [`key:${routeId}`],
+  });
+  const a = await observe("a");
+  const b = await observe("b");
+  assert.ok(a.saved && b.saved && a.id !== b.id);
+  await library.removeBySourceKeys(["key:a"]);
+  assert.deepEqual(library.index.items.map((item) => item.id), [b.id]);
+  const receipt = { id: b.id, unitId: "unit:b", sessionId: "b" };
+  assert.equal(await library.recordSent(receipt), true);
+  const reopened = new StickerLibrary({ root, logger, getConfig: async () => config() });
+  await reopened.init();
+  assert.equal(await reopened.recordSent(receipt), false);
+  assert.equal(reopened.index.items[0].useCount, 1);
+});
+
 test("sending has no hard frequency limits", async (t) => {
   const { library } = await fixture(t);
   await collectOne(library);
@@ -281,6 +299,12 @@ test("sending has no hard frequency limits", async (t) => {
     config: claimConfig(),
   });
   assert.equal(group.ok, true);
+  assert.equal(library.index.items[0].useCount, 0);
+  for (const [unitId, sessionId] of [["a", "private-key"], ["b", "private-key"], ["c", "group-key"]]) {
+    const receipt = { id: first.entry.id, unitId, sessionId };
+    assert.equal(await library.recordSent(receipt), true);
+    assert.equal(await library.recordSent(receipt), false);
+  }
   assert.equal(library.index.items[0].useCount, 3);
 });
 
@@ -295,6 +319,7 @@ test("explicit sticker requests fall back when the mood does not match", async (
   });
   assert.equal(result.ok, true);
   assert.match(result.dataUrl, /^data:image\/png;base64,/);
+  await library.recordSent({ id: result.entry.id, sessionId: "explicit-key", unitId: "explicit" });
 
   const usage = JSON.parse(
     await readFile(path.join(root, "data", "stickers", "usage.json"), "utf8"),
@@ -315,6 +340,7 @@ test("force claim keeps master safety checks", async (t) => {
   });
   assert.equal(forced.ok, true);
   assert.match(forced.dataUrl, /^data:image\/png;base64,/);
+  await library.recordSent({ id: forced.entry.id, sessionId: key, unitId: "force" });
 
   const usage = JSON.parse(
     await readFile(path.join(root, "data", "stickers", "usage.json"), "utf8"),
@@ -431,7 +457,9 @@ test("tracks the last sticker time and describes known incoming stickers", async
   assert.equal(described.imageUrl, event.attachments[0].url);
 
   assert.equal(await library.lastStickerAt("known-key"), null);
-  await library.claim({ conversationKey: "known-key", config: claimConfig() });
+  const claimed = await library.claim({ conversationKey: "known-key", config: claimConfig() });
+  assert.equal(await library.lastStickerAt("known-key"), null);
+  await library.recordSent({ id: claimed.entry.id, sessionId: "known-key", unitId: "known" });
   assert.equal(
     await library.lastStickerAt("known-key"),
     "2026-10-19T12:00:00.000Z",
@@ -590,7 +618,7 @@ test("OneBot exposes market faces to the model without trying to download them",
 test("OneBot reply carries inline sticker data URLs as image segments", () => {
   const dataUrl = `data:image/png;base64,${PNG.toString("base64")}`;
   assert.deepEqual(bodyFromOneBotReply({ text: "", images: [dataUrl] }), [
-    { type: "image", data: { file: dataUrl } },
+    { type: "image", data: { file: `base64://${PNG.toString("base64")}` } },
   ]);
 });
 

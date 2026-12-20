@@ -563,7 +563,19 @@ export function buildExpressionPlan({
   for (const faceId of faces) {
     units.push({ kind: "face", payload: { faceId }, provenance: "tool" });
   }
-  units.push(...collectMedia({ media, images }, access, warnings));
+  const attachments = collectMedia({ media, images }, access, warnings);
+  const sticker = attachments[0];
+  // Resolve a one-slot conflict only for a verified library sticker and plain text.
+  // Other media and structured actions still use the strict overflow check.
+  if (maxUnits === 1 && attachments.length === 1 && sticker.resource?.kind === "sticker" &&
+      units.length === 1 && units[0].kind === "text") {
+    const requested = media.some((item) => item.explicitSticker === true &&
+      item.resource?.id === sticker.resource.id && item.dataUrl === sticker.payload.dataUrl);
+    if (requested) units = [sticker];
+    warnings.push(requested ? "text_omitted_for_requested_sticker" : "optional_sticker_omitted");
+  } else {
+    units.push(...attachments);
+  }
   // 先消费已通过 review 严格校验的 semantic units；否则只按已有句末标点原样切片。
   // 不改写正文、标点或资源；分段数量必须留在剩余 maxUnits 预算内。
   let strategySegmented = false;
@@ -573,7 +585,7 @@ export function buildExpressionPlan({
     const textIndex = units.findIndex((unit) => unit.kind === "text");
     const protectedText = textIndex >= 0 &&
       (UNSAFE_SEGMENT_PATTERN.test(units[textIndex].payload.text) || ACTION_RESULT_PATTERN.test(units[textIndex].payload.text));
-    if (textIndex >= 0 && !protectedText && guidedText === units[textIndex].payload.text && guided.units.length <= maxUnits) {
+    if (textIndex >= 0 && !protectedText && guidedText === units[textIndex].payload.text && guided.units.length + units.length - 1 <= maxUnits) {
       const original = units[textIndex];
       units.splice(textIndex, 1, ...guided.units.map((piece) => ({
         ...original,

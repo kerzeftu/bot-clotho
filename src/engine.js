@@ -1,3 +1,4 @@
+import { sourceKeysForMedia } from "./input-media/origin.js";
 import { createHash } from "node:crypto";
 import { AIRequestError, chat as defaultChat } from "./ai.js";
 import {
@@ -996,6 +997,7 @@ export class Engine {
             Promise.resolve(
               this.stickers.observe(event, config, {
                 access: stickerAccess,
+                readGate: this.readGate,
                 sourceKeys,
                 sourceEventIds,
               }),
@@ -1075,7 +1077,7 @@ export class Engine {
           history,
           config,
           stickerTags,
-          sticker,
+          sticker: sticker && { ...sticker, imageUrl: null },
           signal,
           scope: stage3Scope,
           route: routeForEvent(event),
@@ -1203,7 +1205,7 @@ export class Engine {
     if (this.readGate) {
       try {
         sourceKeys =
-          this.readGate.sourceKeysForEventIds(eventSourceIds(event)) ?? [];
+          await sourceKeysForMedia(this.readGate, eventSourceIds(event));
       } catch {
         sourceKeys = [];
       }
@@ -1630,7 +1632,7 @@ export class Engine {
     let mediaSourceKeys = [];
     if (this.readGate && access) {
       mediaSourceKeys =
-        this.readGate.sourceKeysForEventIds(eventSourceIds(event)) ?? [];
+        await sourceKeysForMedia(this.readGate, eventSourceIds(event));
     }
     if (this.inputMedia && access) {
       try {
@@ -1638,6 +1640,7 @@ export class Engine {
           event,
           access,
           sourceKeys: mediaSourceKeys,
+          readGate: this.readGate,
           config,
           signal,
         });
@@ -2012,8 +2015,9 @@ export class Engine {
         this._logWarning("记录已读上下文失败");
       }
     }
-    // 每轮最多 2 张图：旧直传与新的受控资源 hydrate 都受同一上限约束。
-    let inputImages = this._images(event).slice(0, 2);
+    // 生产读取只使用受控资源；保留无治理、无媒体服务的旧调用兼容。
+    let inputImages = !this.readGate && !this.inputMedia && config.inputMedia?.enabled !== false
+      ? this._images(event).slice(0, 2) : [];
     if (
       this.inputMedia &&
       access &&
