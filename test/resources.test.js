@@ -20,7 +20,7 @@ import { StickerLibrary } from "../src/stickers.js";
 
 const NOW = Date.parse("2026-11-14T01:00:00Z");
 const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z4xQAAAAASUVORK5CYII=",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
   "base64",
 );
 const PNG_PUBLIC = Buffer.concat([PNG, Buffer.from([0])]);
