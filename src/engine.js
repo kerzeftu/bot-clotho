@@ -2026,6 +2026,7 @@ export class Engine {
     ) {
       try {
         inputImages = await this.inputMedia.resolveImages({
+          config,
           resourceIds: inputMediaContext.imageResourceIds,
           access,
         });

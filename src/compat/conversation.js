@@ -1082,6 +1082,7 @@ export async function prepareCoordinatorTurn(
   ) {
     try {
       inputImages = await engine.inputMedia.resolveImages({
+        config,
         resourceIds: inputMediaContext.imageResourceIds,
         access,
       });

@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { defaultCompression } from "./media/image-compression.js";
 import { DEFAULT_PERSONA } from "./persona/default-persona.js";
 import { JOB_MODES, JOB_TYPE_LIST, isPlainObject as isPlainJobObject } from "./background/job-envelope.js";
 import { normalizeVectorConfig } from "./vector/config.js";
@@ -351,6 +352,7 @@ export const defaultConfig = deepFreeze({
   replyDelay: { ...replyDelayDefaults },
   chatExit: { ...chatExitDefaults },
   webSearch: { ...webSearchDefaults },
+  media: { imageCompression: defaultCompression },
   inputMedia: {
     enabled: false,
     maxAudioSeconds: 60,
@@ -1510,6 +1512,7 @@ function validateConfig(config) {
     "replyDelay",
     "chatExit",
     "webSearch",
+    "media",
     "inputMedia",
     "mediaGeneration",
     "vector",
@@ -2126,6 +2129,17 @@ function validateConfig(config) {
     throw new TypeError("friendRequests.denyAction 必须是 ignore 或 reject");
   }
   validateGenerationAndBudget(config);
+  const compression = config.media?.imageCompression;
+  if (!isPlainObject(config.media) || Object.keys(config.media).length !== 1 ||
+      !isPlainObject(compression) || Object.keys(compression).some(key => !Object.hasOwn(defaultCompression, key)) ||
+      typeof compression.enabled !== 'boolean' || !isPlainObject(compression.applyTo) ||
+      Object.keys(compression.applyTo).some(key => !Object.hasOwn(defaultCompression.applyTo, key)) ||
+      Object.keys(defaultCompression.applyTo).some(key => typeof compression.applyTo[key] !== 'boolean')) {
+    throw new TypeError('media.imageCompression 仅支持 enabled、targetKiB 和各用途布尔开关 applyTo');
+  }
+  if (!Number.isInteger(compression.targetKiB) || compression.targetKiB < 32 || compression.targetKiB > 8192) {
+    throw new TypeError('media.imageCompression.targetKiB 必须是 32..8192 的整数');
+  }
   validateInputMedia(config);
   validateMediaGeneration(config);
   config.vector = normalizeVectorConfig(config.vector);
@@ -2194,7 +2208,11 @@ async function readConfig(root) {
     const parsed = JSON.parse(raw);
     if (!isPlainObject(parsed)) throw new TypeError("配置文件必须是 JSON 对象");
     const migrated = migrateLegacyDefaultPersona(parsed);
-    return validateConfig(preserveBlankSecrets(deepMerge(defaultConfig, migrated), defaultConfig));
+    const merged = deepMerge(defaultConfig, migrated);
+    if (parsed.media?.imageCompression?.enabled === undefined && isPlainObject(merged.media?.imageCompression)) {
+      merged.media.imageCompression.enabled = false;
+    }
+    return validateConfig(preserveBlankSecrets(merged, defaultConfig));
   } catch (error) {
     if (error?.code === "ENOENT") return clone(defaultConfig);
     if (error instanceof SyntaxError) throw new Error(`配置文件损坏：${file}`);

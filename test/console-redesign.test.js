@@ -1630,6 +1630,8 @@ test("settings search and command palette tolerate Chinese near spellings, techn
   assert.match(labels, /单轮表达单元上限/);
   assert.match(labels, /gateway\.maxUnits/);
 
+  results = await searchSettings('压缩 ＫｉＢ');
+  assert.match(flattenText(results), /media\.imageCompression\.targetKiB/);
   results = await searchSettings("回复随机毒");
   assert.match(
     results.children.map((child) => flattenText(child)).join(" | "),
@@ -1688,6 +1690,7 @@ test("settings search and command palette tolerate Chinese near spellings, techn
 test("gateway expression limits are editable, searchable, reviewed and saved through the existing draft flow", async () => {
   const config = baseConfig();
   config.gateway = { ...config.gateway, maxUnits: 3, typoProbability: 0.02 };
+  config.media.imageCompression.enabled = false;
   let saveBody = null;
   const env = await bootHarness({
     label: "gateway-settings-draft",
@@ -1720,9 +1723,14 @@ test("gateway expression limits are editable, searchable, reviewed and saved thr
   assert.equal(env.nodes.get("#draftActionBar").hidden, false);
   assert.match(env.nodes.get("#draftBarText").textContent, /2 项未保存配置变更/);
 
+  assert.equal(env.nodes.get('#compressTarget').value, '512');
+  env.nodes.get('#compressTarget').value = '256';
+  env.nodes.get('#compressEnabled').checked = true;
+  await env.fire('#configForm', 'input');
   await env.fire("#draftBarReviewButton", "click");
   await env.fireHash();
   const diffText = flattenText(env.nodes.get("#reviewDiff"));
+  assert.match(diffText, /图片压缩目标大小/);
   assert.match(diffText, /单轮表达单元上限/);
   assert.match(diffText, /轻微错字概率/);
 
@@ -1731,4 +1739,6 @@ test("gateway expression limits are editable, searchable, reviewed and saved thr
   assert.ok(saveBody, "submitting the reviewed config must issue a PATCH");
   assert.equal(saveBody.expectedVersion, 1);
   assert.deepEqual(saveBody.patch.gateway, { maxUnits: 5, typoProbability: 0.04 });
+  assert.equal(saveBody.patch.media.imageCompression.targetKiB, 256);
+  assert.equal(saveBody.patch.media.imageCompression.enabled, true);
 });

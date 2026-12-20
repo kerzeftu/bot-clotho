@@ -262,6 +262,13 @@ const elements = {
   memoryJudgeModel: document.querySelector("#memoryJudgeModel"),
   stickerEnabled: document.querySelector("#stickerEnabled"),
   stickerAutoCollect: document.querySelector("#stickerAutoCollect"),
+  compressEnabled: document.querySelector('#compressEnabled'),
+  compressTarget: document.querySelector('#compressTarget'),
+  compressUpload: document.querySelector('#compressUpload'),
+  compressCollect: document.querySelector('#compressCollect'),
+  compressOutbound: document.querySelector('#compressOutbound'),
+  compressModel: document.querySelector('#compressModel'),
+  compressionHint: document.querySelector('#compressionHint'),
   stickerMaxItems: document.querySelector("#stickerMaxItems"),
   stickerMaxFileSizeMb: document.querySelector("#stickerMaxFileSizeMb"),
   stickerMinCuteScore: document.querySelector("#stickerMinCuteScore"),
@@ -1465,6 +1472,13 @@ function fillConfigForm(config) {
   elements.memoryJudgeModel.value = String(
     firstDefined(readPath(config, "memory.judgeModel"), "") || "",
   );
+  const compression = config.media?.imageCompression ?? {};
+  elements.compressEnabled.checked = compression.enabled === true;
+  elements.compressTarget.value = String(compression.targetKiB ?? 512);
+  elements.compressUpload.checked = compression.applyTo?.stickerUpload !== false;
+  elements.compressCollect.checked = compression.applyTo?.stickerCollect !== false;
+  elements.compressOutbound.checked = compression.applyTo?.outbound !== false;
+  elements.compressModel.checked = compression.applyTo?.modelInput === true;
   elements.stickerEnabled.checked = readPath(config, "stickers.enabled") !== false;
   elements.stickerAutoCollect.checked =
     readPath(config, "stickers.autoCollect") !== false;
@@ -1477,6 +1491,7 @@ function fillConfigForm(config) {
   elements.stickerMaxFileSizeMb.value = String(
     Number.isFinite(maxFileSizeBytes) ? maxFileSizeBytes / (1024 * 1024) : 4,
   );
+  updateCompressionHint();
   elements.stickerMinCuteScore.value = String(
     firstDefined(readPath(config, "stickers.minCuteScore"), 0.6) ?? "",
   );
@@ -2337,6 +2352,16 @@ function collectConfigPatch() {
     },
     persona: { name: elements.personaName.value.trim() },
     ai,
+    media: { imageCompression: {
+      enabled: elements.compressEnabled.checked,
+      targetKiB: numberValue(elements.compressTarget),
+      applyTo: {
+        stickerUpload: elements.compressUpload.checked,
+        stickerCollect: elements.compressCollect.checked,
+        outbound: elements.compressOutbound.checked,
+        modelInput: elements.compressModel.checked,
+      },
+    } },
     stickers: {
       enabled: elements.stickerEnabled.checked,
       autoCollect: elements.stickerAutoCollect.checked,
@@ -2657,7 +2682,13 @@ const SETTINGS_FIELD_INDEX = [
   ["stickers.enabled", "stickerEnabled", "启用表情库", "auto"],
   ["stickers.autoCollect", "stickerAutoCollect", "自动收藏表情", "auto"],
   ["stickers.maxItems", "stickerMaxItems", "图库上限", "auto"],
-  ["stickers.maxFileSizeBytes", "stickerMaxFileSizeMb", "单张表情上限", "auto"],
+  ["stickers.maxFileSizeBytes", "stickerMaxFileSizeMb", "表情原图接收上限", "auto"],
+  ['media.imageCompression.enabled', 'compressEnabled', '图片自动压缩', 'auto'],
+  ['media.imageCompression.targetKiB', 'compressTarget', '图片压缩目标大小 KiB / KB', 'auto'],
+  ['media.imageCompression.applyTo.stickerUpload', 'compressUpload', '手动上传表情压缩', 'auto'],
+  ['media.imageCompression.applyTo.stickerCollect', 'compressCollect', '自动收藏表情压缩', 'auto'],
+  ['media.imageCompression.applyTo.outbound', 'compressOutbound', '外发图片压缩', 'auto'],
+  ['media.imageCompression.applyTo.modelInput', 'compressModel', '模型图片副本压缩 OCR', 'auto'],
   ["stickers.minCuteScore", "stickerMinCuteScore", "可爱阈值", "auto"],
   ["stickers.minInterestingScore", "stickerMinInterestingScore", "有趣阈值", "auto"],
   ["stickers.proactiveCooldownMinutes", "stickerProactiveCooldownMinutes", "主动发表情间隔", "auto"],
@@ -5460,6 +5491,23 @@ async function clearMemories() {
   }
 }
 
+function updateCompressionHint() {
+  const cap = Number(elements.stickerMaxFileSizeMb.value) * 1024;
+  const target = Number(elements.compressTarget.value);
+  const active = elements.compressEnabled.checked && (elements.compressUpload.checked || elements.compressCollect.checked);
+  setNodeText(elements.compressionHint, !active ? '图库不压缩，原图接收上限仍有效。'
+    : !Number.isInteger(target) || target < 32 || target > 8192 ? '请输入 32–8192 之间的整数。'
+    : target >= cap ? '目标不低于原图接收上限，入库图片无需缩小。'
+    : `启用压缩的入库图片不超过 ${target} KiB；原图超过 ${cap} KiB 时直接拒收。`);
+}
+
+function compressionSummary(info) {
+  if (!info) return '';
+  const size = bytes => `${(bytes / 1024).toFixed(1)} KiB`;
+  const action = info.status === 'disabled' ? '未启用' : info.status === 'unchanged' ? '无需压缩' : '已压缩';
+  return `${action} · ${size(info.inputBytes)} → ${size(info.outputBytes)} · ${info.mime}${info.status === 'disabled' ? '' : ` · 目标 ≤ ${size(info.limit)}`}`;
+}
+
 function normalizeStickerItem(item) {
   if (!isPlainObject(item) || typeof item.id !== "string" || !item.id) return null;
   return {
@@ -5474,6 +5522,7 @@ function normalizeStickerItem(item) {
     createdAt: typeof item.createdAt === "string" ? item.createdAt : "",
     lastUsedAt: typeof item.lastUsedAt === "string" ? item.lastUsedAt : null,
     useCount: Number.isFinite(Number(item.useCount)) ? Number(item.useCount) : 0,
+    compression: item.compression,
     size: Number.isFinite(Number(item.size)) ? Number(item.size) : 0,
     contentType: typeof item.contentType === "string" ? item.contentType : "",
   };
@@ -5719,7 +5768,7 @@ async function openStickerPreview(id) {
   const lastUsed = item.lastUsedAt ? ` · 最近 ${formatTime(item.lastUsedAt)}` : "";
   setNodeText(
     elements.stickerPreviewMeta,
-    `${stickerCategoryLabel(item.category)} · 使用 ${item.useCount} 次${lastUsed}`,
+    `${stickerCategoryLabel(item.category)} · 使用 ${item.useCount} 次${lastUsed} · ${compressionSummary(item.compression) || `${item.size} 字节`}`,
   );
   renderStickerPreviewTags(item);
   elements.stickerPreviewImage.removeAttribute("src");
@@ -5871,7 +5920,7 @@ async function uploadSticker() {
   setInlineError(elements.stickerUploadError, "");
   try {
     const data = await readFileAsDataUrl(file);
-    await requestJson("/api/stickers/upload", {
+    const result = await requestJson("/api/stickers/upload", {
       method: "POST",
       body: {
         fileName: file.name,
@@ -5882,7 +5931,7 @@ async function uploadSticker() {
       },
     });
     closeStickerUpload();
-    showToast("表情已上传。");
+    showToast(`表情已上传。${compressionSummary(result?.item?.compression)}`);
     await loadStickers();
   } catch (error) {
     setInlineError(elements.stickerUploadError, getErrorMessage(error));
@@ -10684,6 +10733,7 @@ function bindEvents() {
     saveSettings();
   });
   elements.configForm.addEventListener("input", () => markSettingsDirty());
+  elements.configForm.addEventListener('input', updateCompressionHint);
   elements.configForm.addEventListener("change", () => markSettingsDirty());
   for (const button of document.querySelectorAll("[data-settings-group-tab]")) {
     button.addEventListener("click", () => {

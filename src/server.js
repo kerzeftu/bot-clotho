@@ -390,6 +390,19 @@ function normalizeHttpsImages(value, { max = 9 } = {}) {
 }
 
 function stickerUploadError(reason) {
+  const imageErrors = {
+    image_decode_failed: '解码失败，请检查图片完整性和像素尺寸',
+    image_geometry: '图片尺寸、总像素或帧数超限',
+    image_animation_limit: '动图超过目标大小，不会截成静帧。请缩小原图或提高目标',
+    image_apng_unsupported: '当前编码器无法校验 APNG 全部帧',
+    image_target_unreachable: '无法压到目标大小，请提高目标或缩小原图',
+    image_encoder_unavailable: '本地 sharp 编码器不可用，请检查可选依赖',
+    image_encoder_busy: '图片处理繁忙，请稍后重试',
+    image_timeout: '图片处理超时，请缩小原图',
+    image_output_invalid: '压缩结果校验失败',
+    image_format: '图片格式不受支持',
+  };
+  if (Object.hasOwn(imageErrors, reason)) return new RequestError(422, imageErrors[reason], reason);
   switch (reason) {
     case "duplicate":
       return new RequestError(409, "相同表情已存在", "STICKER_DUPLICATE");

@@ -232,6 +232,7 @@ function flowFor(c, { engine = c.engine, activity = null } = {}) {
     },
     journal: new DeliveryRepository(c.storage),
     stickers: c.stickers,
+    ...c.resourceHooks,
     governance: { hub: c.hub, gate: c.runtimeGate },
     readGate: c.gate,
     logger: c.logger ?? quietLogger,
@@ -239,14 +240,56 @@ function flowFor(c, { engine = c.engine, activity = null } = {}) {
   });
 }
 
-for (const mode of ["pure", "merged", "disabled", "revoked"]) {
+const sharp = await import('sharp').then(m => m.default).catch(() => null);
+async function largeImage() {
+  const { randomBytes } = await import('node:crypto');
+  return sharp(randomBytes(384 * 384 * 3), { raw: { width: 384, height: 384, channels: 3 } }).png().toBuffer();
+}
+
+for (const mode of ['compressed', 'revoked', 'invalid']) {
+  test(`图片副本在发送前再次核对：${mode}`, { skip: !sharp }, async t => {
+    const c = await createCase(`out-${mode}`, '收到');
+    t.after(() => c.close());
+    const fact = makeFact('发图片', 'image-copy');
+    await observe(c, fact);
+    let checks = 0;
+    const sent = [];
+    const dataUrl = mode === 'invalid' ? IMAGE_DATA_URL : `data:image/png;base64,${(await largeImage()).toString('base64')}`;
+    c.resourceHooks = {
+      verifyResource: async () => ++checks === 1 || mode !== 'revoked',
+      hydrateResource: async () => ({ dataUrl }),
+    };
+    const adapter = { imageLimits: { maxBytes: 32768 }, send: async (_, reply) => {
+      sent.push(reply.images[0]);
+      return { message_id: 'image-ok' };
+    } };
+    const result = await flowFor(c).deliverReply(adapter, botEvent(fact), {
+      text: '', images: [dataUrl], stickerOnly: true,
+      media: [{ dataUrl, resource: { kind: 'sticker', id: 'copy-test', visibility: 'public', sourceKeys: [] } }],
+    });
+    if (mode === 'compressed') {
+      assert.equal(result.status, 'sent');
+      assert.equal(checks, 2);
+      assert.ok(Buffer.from(sent[0].split(',')[1], 'base64').length <= 32768);
+      assert.doesNotMatch(JSON.stringify(unitsForPlan(c.storage)), /base64/);
+    } else {
+      assert.equal(sent.length, 0);
+      assert.equal(result.reason, mode === 'invalid' ? 'image_decode_failed' : 'untrusted_media');
+    }
+  });
+}
+
+for (const mode of ["pure", "merged", "disabled", "revoked", "compressed"]) {
   test(`Coordinator 首次图片与来源隔离：${mode}`, async (t) => {
     const c = await createCase(`media-${mode}`, "看到了");
     t.after(() => c.close());
     c.config.inputMedia.enabled = mode !== "disabled";
     c.config.chatExit.enabled = false;
     let downloads = 0;
-    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z4xQAAAAASUVORK5CYII=", "base64");
+    if (mode === 'compressed' && !sharp) return t.skip('sharp unavailable');
+    c.config.media.imageCompression.applyTo.modelInput = mode === 'compressed';
+    c.config.media.imageCompression.targetKiB = 32;
+    const png = mode === 'compressed' ? await largeImage() : Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z4xQAAAAASUVORK5CYII=", "base64");
     const resources = new ResourceRepository({
       storage: c.storage, root: c.dir, sourceRecords: keys => c.sources.sourceRecords(keys),
       lookupImpl: async () => [{ address: "93.184.216.34" }],
@@ -288,7 +331,9 @@ for (const mode of ["pure", "merged", "disabled", "revoked"]) {
     const diagnostic = JSON.stringify([result, c.logged]);
     assert.equal(downloads, mode === "disabled" ? 0 : 1, diagnostic);
     if (mode !== "disabled") assert.deepEqual(registered?.resource?.sourceKeys, keys, diagnostic);
-    if (mode === "revoked") assert.equal(c.stats.imageUrls?.length ?? 0, 0);
+    if (mode === 'compressed') {
+      assert.ok(Buffer.from(c.stats.imageUrls[0].split(',')[1], 'base64').length <= 32768);
+    } else if (mode === "revoked") assert.equal(c.stats.imageUrls?.length ?? 0, 0);
     else assert.deepEqual(c.stats.imageUrls, mode === "disabled" ? [] : [`data:image/png;base64,${png.toString("base64")}`], diagnostic);
   });
 }

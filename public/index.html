@@ -1431,7 +1431,7 @@
                         <input id="stickerMaxItems" name="stickerMaxItems" type="number" min="1" max="10000" step="1" inputmode="numeric">
                       </label>
                       <label class="field">
-                        <span>单张上限（MB）</span>
+                        <span>表情原图接收上限（MiB）</span>
                         <input id="stickerMaxFileSizeMb" name="stickerMaxFileSizeMb" type="number" min="0.0009765625" max="8" step="any" inputmode="decimal">
                       </label>
                       <label class="field">
@@ -1447,6 +1447,37 @@
                         <input id="stickerProactiveCooldownMinutes" name="stickerProactiveCooldownMinutes" type="number" min="0" max="1440" step="1" inputmode="numeric">
                       </label>
                     </div>
+                  </fieldset>
+
+                  <fieldset class="settings-group" data-settings-group="auto" data-purpose="interaction">
+                    <legend>图片自动压缩</legend>
+                    <div class="form-grid">
+                      <label class="toggle-field compact-toggle" for="compressEnabled">
+                        <span><strong>本地压缩</strong><small>保存后下次处理生效，不重写旧图库</small></span>
+                        <span class="switch"><input id="compressEnabled" name="compressEnabled" type="checkbox"><span class="switch-track" aria-hidden="true"></span></span>
+                      </label>
+                      <label class="field">
+                        <span>目标大小（KiB）<small class="field-hint">32–8192，默认 512。超限动图不截帧，外发还受平台限制。</small></span>
+                        <input id="compressTarget" name="compressTarget" type="number" min="32" max="8192" step="1" required inputmode="numeric">
+                      </label>
+                      <label class="toggle-field compact-toggle" for="compressUpload">
+                        <span><strong>手动上传</strong><small>原图先过接收上限</small></span>
+                        <span class="switch"><input id="compressUpload" name="compressUpload" type="checkbox"><span class="switch-track" aria-hidden="true"></span></span>
+                      </label>
+                      <label class="toggle-field compact-toggle" for="compressCollect">
+                        <span><strong>自动收藏</strong><small>只保存审核通过的图片</small></span>
+                        <span class="switch"><input id="compressCollect" name="compressCollect" type="checkbox"><span class="switch-track" aria-hidden="true"></span></span>
+                      </label>
+                      <label class="toggle-field compact-toggle" for="compressOutbound">
+                        <span><strong>外发图片</strong><small>临时生成发送副本，保留原件</small></span>
+                        <span class="switch"><input id="compressOutbound" name="compressOutbound" type="checkbox"><span class="switch-track" aria-hidden="true"></span></span>
+                      </label>
+                      <label class="toggle-field compact-toggle" for="compressModel">
+                        <span><strong>模型图片副本</strong><small>默认关闭。压缩可能影响看图、文字识别和审核。</small></span>
+                        <span class="switch"><input id="compressModel" name="compressModel" type="checkbox"><span class="switch-track" aria-hidden="true"></span></span>
+                      </label>
+                    </div>
+                    <p class="field-hint" id="compressionHint" role="status"></p>
                   </fieldset>
 
                   <fieldset class="settings-group" data-settings-group="auto" data-purpose="interaction">

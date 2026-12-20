@@ -95,6 +95,7 @@ import { PersonaPublishService } from "./persona/publish-service.js";
 import { AccountService } from "./identity/account-service.js";
 import { StickerLibrary } from "./stickers.js";
 import { ResourceRepository } from "./resources/repository.js";
+import { imageCopy } from './media/image-compression.js';
 import { createResourceAuthority } from "./resources/authority.js";
 import { InputMediaStore } from "./input-media/store.js";
 import { createInputMediaService, createInputMediaInboundHook } from "./input-media/service.js";
@@ -300,6 +301,15 @@ export function createLegacyReplyFlow({
       return false;
     }
     return true;
+  }
+
+  async function outgoingResource(unit, access, adapter, signal, allowed) {
+    const hydrated = await hydrateResource(unit, access);
+    if (!hydrated?.dataUrl || unit.kind !== 'image') return hydrated;
+    const dataUrl = await imageCopy(hydrated.dataUrl, getConfig(), 'outbound', adapter?.imageLimits);
+    if (signal?.aborted || !(await allowed()) ||
+        (verifyResource && await verifyResource(unit, access) !== true)) return null;
+    return { ...hydrated, dataUrl };
   }
 
   async function deliverReply(
@@ -550,7 +560,7 @@ export function createLegacyReplyFlow({
           ? (unit) => verifyResource(unit, planAccess)
           : null,
         hydrateResource: hydrateResource
-          ? (unit) => hydrateResource(unit, planAccess)
+          ? (unit, index) => outgoingResource(unit, planAccess, adapter, signal, () => verifyAllowedForUnit(index, unit))
           : null,
       });
     }
@@ -726,7 +736,7 @@ export function createLegacyReplyFlow({
         ? (unit) => verifyResource(unit, access ?? null)
         : null,
       hydrateResource: hydrateResource
-        ? (unit) => hydrateResource(unit, access ?? null)
+        ? (unit, index) => outgoingResource(unit, access ?? null, adapter, signal, () => verifyAllowed(index, unit))
         : null,
       journal,
       routeId,

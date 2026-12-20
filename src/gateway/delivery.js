@@ -788,9 +788,11 @@ async function deliverUnitPlan({
           if ((unit.kind === "image" || unit.kind === "audio") && hydrateResource) {
             const expectedPrefix =
               unit.kind === "image" ? "data:image/" : "data:audio/";
+            let reason = 'untrusted_media';
             try {
               hydrated = await hydrateResource(unit, index);
-            } catch {
+            } catch (error) {
+              if (error instanceof ImagePolicyError) reason = error.code;
               hydrated = null;
             }
             if (
@@ -799,7 +801,7 @@ async function deliverUnitPlan({
               !hydrated.dataUrl.startsWith(expectedPrefix)
             ) {
               const hydrateError = {
-                code: "untrusted_media",
+                code: reason,
                 confirmedNotExecuted: true,
               };
               unitResults[index].status = "failed";
@@ -807,7 +809,7 @@ async function deliverUnitPlan({
               notify("failed", {
                 failedAtSegment: index,
                 sentSegments,
-                reason: "untrusted_media",
+                reason,
               });
               await cancelPendingUnits();
               return {
@@ -815,7 +817,7 @@ async function deliverUnitPlan({
                 failedAtSegment: index,
                 sentSegments,
                 sentUnits,
-                reason: "untrusted_media",
+                reason,
                 failureKind: "failed",
                 deliveryResult: deliveryResultFor(hydrateError),
                 ...(plan ? { planId: plan.planId, unitIds: plan.unitIds } : {}),
@@ -1143,6 +1145,8 @@ export async function deliverPlannedReply({
  * - 图片/语音单元必须有可信 resource（inline_compat 不构成授权）；
  * - 平台不支持的 kind 在计划解析阶段跳过并披露，绝不伪装成已发送。
  */
+import { ImagePolicyError } from '../media/image-compression.js';
+
 export async function deliverExpressionPlan({
   queue,
   key,
