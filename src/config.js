@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { defaultCompression } from "./media/image-compression.js";
 import { DEFAULT_PERSONA } from "./persona/default-persona.js";
+import { reconcileTemplateConfig, validateTemplateConfig } from './bridges/template-config.js';
 import { JOB_MODES, JOB_TYPE_LIST, isPlainObject as isPlainJobObject } from "./background/job-envelope.js";
 import { normalizeVectorConfig } from "./vector/config.js";
 
@@ -298,6 +299,7 @@ export const defaultConfig = deepFreeze({
     controlPlane: "legacy",
     qzoneInstanceId: "",
     instances: [],
+    templates: { active:false, imports:[], connections:[] },
   },
   autonomy: {
     enabled: false,
@@ -1624,6 +1626,7 @@ function validateConfig(config) {
     throw new TypeError("onebot 配置格式不正确");
   }
   validateBridges(config.bridges);
+  validateTemplateConfig(config);
   if (!isPlainObject(config.autonomy)) throw new TypeError("autonomy 必须是对象");
   if (typeof config.autonomy.enabled !== "boolean") {
     throw new TypeError("autonomy.enabled 必须是布尔值");
@@ -2264,6 +2267,7 @@ export async function saveConfig(root, patch, { expectedVersion } = {}) {
     const { version: _ignoredVersion, ...patchWithoutVersion } = patch;
     const candidate = deepMerge(previous, patchWithoutVersion);
     candidate.version = previous.version + 1;
+    reconcileTemplateConfig(candidate,previous);
     const next = validateConfig(preserveBlankSecrets(candidate, previous));
     await atomicWrite(configPath(resolvedRoot), `${JSON.stringify(next, null, 2)}\n`);
     return next;

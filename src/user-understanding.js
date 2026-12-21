@@ -287,7 +287,10 @@ function hashedIdentity(parts) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
+import { templatePartition, conversationKeyFor } from './core/conversation.js';
+
 function identityKey(event, config) {
+  if (event[templatePartition]) return hashedIdentity(['bound-profile-v1',conversationKeyFor(event),event.userId]);
   const mapping = config.identityLinks?.[`${event.channel}:${event.userId}`];
   if (typeof mapping === "string" && mapping.trim()) {
     return hashedIdentity(["identity", mapping.trim()]);

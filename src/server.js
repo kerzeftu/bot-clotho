@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { publicConfig, ConfigVersionConflictError } from "./config.js";
 import { redactSecrets } from "./adapters/shared.js";
+import { templateCatalog, previewTemplate } from './bridges/template-catalog.js';
 import { assertRoute } from "./core/contracts.js";
 import { routeKey } from "./core/keys.js";
 import { makeAccessContext } from "./security/access.js";
@@ -729,6 +730,9 @@ export function createWebServer({
   personaDraftService = null,
   // Clotho v2：仅当 bridges.controlPlane === "modules" 时挂载新模块管理路由。
   bridgeModuleManager = null,
+  templateHost = null,
+  templateBoot = false,
+  templatePersonas = () => [],
   // Clotho v2：CutoverService 由 index 在备份 manager 可用后装配；缺省返回 503。
   cutoverService = null,
   logger = console,
@@ -1797,6 +1801,37 @@ export function createWebServer({
 
       if (route === "/api/runtime" && req.method === "GET") {
         sendJson(res, 200, await consoleView.runtime());
+        return;
+      }
+
+      if (templateHost && route === '/api/bridge-templates' && req.method === 'GET') {
+        const config = await getConfig();
+        const plane = config.bridges.templates;
+        sendJson(res,200,{ok:true, version:config.version, restartRequired:templateBoot !== plane.active,
+          catalog:[...templateCatalog(plane.imports).values()], personas:await templatePersonas(),
+          instances:templateHost.status()});
+        return;
+      }
+      if (templateHost && route === '/api/bridge-templates' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        if (!plainObject(body)) throw new RequestError(400,'请求必须为对象','VALIDATION_ERROR');
+        if (body.action === 'preview') {
+          let entry;
+          try { entry = previewTemplate(body.source); }
+          catch { throw new RequestError(400,'模板格式或能力声明不合法','TEMPLATE_INVALID'); }
+          sendJson(res,200,{ok:true,entry});
+          return;
+        }
+        if (await debugIsActive()) throw new RequestError(409,'请先停止 debug','DEBUG_CONFIG_LOCKED');
+        if (!['probe','start','stop','switch'].includes(body.action) || typeof body.instanceId !== 'string' ||
+            !Number.isSafeInteger(body.expectedVersion)) throw new RequestError(400,'连接操作参数无效','VALIDATION_ERROR');
+        let result;
+        try { result = await templateHost.command(body); }
+        catch (error) {
+          const code = /^[A-Z_]{3,50}$/.test(error.message) ? error.message : 'DRIVER_FAILED';
+          throw new RequestError(/CONFLICT|STALE|BUSY/.test(code) ? 409 : 400,`连接操作未完成：${code}`,code);
+        }
+        sendJson(res,200,{ok:true,result});
         return;
       }
 

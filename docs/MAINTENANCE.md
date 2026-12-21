@@ -2,6 +2,12 @@
 
 本节是当前操作指南，覆盖阶段 0–8，以及发布后的 Bridge、汐默认人格、命名兼容、控制台、Windows 启动与 Clotho Development v1.0 更新。文末折叠区保留早期模块笔记用于理解历史，**不是当前命令或安全策略**。框架名 bot-clotho；默认人格汐（Alice 可显式选回）。状态根与无 Web 模式的主环境变量是 `CLOTHO_STATE_ROOT`、`CLOTHO_DISABLE_WEB`；仅在它们未定义时兼容读取旧 `ALICE_STATE_ROOT`、`ALICE_DISABLE_WEB`，不迁移已有状态。旧停止入口已由 `stop-bot-clotho.*` 取代。
 
+## 模板连接维护
+
+[Bridge JSON v1 指南](bridge-templates/README.md)描述启停、凭据更新、手动接管、换绑、旧装迁移和回滚。`bridges.templates.active` 默认 false；连接与导入列表均为空。启用前退出 modules，禁用旧 QQ、OneBot 和 managed 实例。模式变动需维护窗口重启，重启不自动登录模板账号。不要同时运行两个宿主争用同一账号。
+
+SQLite 迁移 21 为预算账本增加可空 `template_owner`；按连接与绑定版本归集不增加全局额度。原记录不推断归属。旧程序可能拒绝新版备份；模式回退不需要降库，二进制降级需使用升级前完整备份并遵循恢复治理流程。
+
 ## 当前指南：安装与维护窗口
 
 要求 Node.js **22.23.2或更高版本**，ESM、`node:sqlite` 与 `ws`；原生前端没有构建步骤。首次安装：

@@ -18,6 +18,24 @@ async function temporaryDirectory(t) {
   return root;
 }
 
+import { templatePartition } from '../src/core/conversation.js';
+
+test('template emotion survives restart only for the same account and persona', async t => {
+  const root = await temporaryDirectory(t);
+  const state = await new ConversationState({root}).init();
+  const now = Date.now();
+  const input = event({[templatePartition]:'a/p'});
+  const conversationKey = conversationStateKey(input);
+  await state.updateTurn({conversationKey,event:input,config:stateConfig,now,
+    review:normalizeConversationReview(review())});
+  const restarted = await new ConversationState({root}).init();
+  for (const owner of ['a/p','b/p','a/q',null]) {
+    const e = event({[templatePartition]:owner});
+    const result = await restarted.context(conversationStateKey(e),stateConfig,now,{event:e});
+    assert.equal(Boolean(result.global),owner === 'a/p');
+  }
+});
+
 function event(overrides = {}) {
   return {
     channel: "onebot",

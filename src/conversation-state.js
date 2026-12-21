@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { normalizeStyleFlags } from "./conversation-style.js";
-import { routeForEvent } from "./core/conversation.js";
+import { routeForEvent, templatePartition } from "./core/conversation.js";
 import { routeKey } from "./core/keys.js";
 import {
   fingerprintSnapshot,
@@ -326,6 +326,10 @@ function normalizeGlobal(raw) {
   };
 }
 
+function emotionOwner(event) {
+  return event?.[templatePartition] ? hashedId(['emotion-v1',event[templatePartition]]) : null;
+}
+
 function normalizeData(raw) {
   if (!isPlainObject(raw) || raw.version !== VERSION) return emptyData();
   const conversations = {};
@@ -349,6 +353,10 @@ function normalizeData(raw) {
     profiles,
     conversations,
     globalEmotion: normalizeGlobal(raw.globalEmotion),
+    ...(isPlainObject(raw.ownerEmotions) ? { ownerEmotions: Object.fromEntries(
+      Object.entries(raw.ownerEmotions).filter(([k]) => HASHED_KEY.test(k))
+        .map(([k,v]) => [k, normalizeGlobal(v)]).filter(([,v]) => v)
+    ) } : {}),
   };
 }
 
@@ -548,6 +556,12 @@ function pruneData(data, bounds) {
       changed = true;
     }
   }
+  for (const [key,value] of Object.entries(data.ownerEmotions ?? {})) {
+    if (!value.expiresAt || value.expiresAt <= bounds.now) {
+      delete data.ownerEmotions[key];
+      changed = true;
+    }
+  }
   if (
     data.globalEmotion &&
     (!data.globalEmotion.expiresAt || data.globalEmotion.expiresAt <= bounds.now)
@@ -642,6 +656,7 @@ export function conversationStateKey(event) {
     event.scope === "group" ? event.groupId : event.userId,
     ...(event.scope === "group" ? ["sender", event.userId] : []),
     ...(route ? ["route", route.namespace, route.botAccountId] : []),
+    ...(event[templatePartition] ? ['owner',event[templatePartition]] : []),
   ];
   return hashedId(parts);
 }
@@ -652,6 +667,7 @@ export function personStateKey(event, config = {}) {
     typeof mapped === "string" && mapped.trim()
       ? ["mapped", mapped.trim()]
       : ["channel", event.channel, event.userId];
+  if (event[templatePartition]) identity.push('owner', event[templatePartition]);
   return hashedId(["person-profile-v1", ...identity]);
 }
 
@@ -667,10 +683,13 @@ export function relationshipSubject(event, config = {}) {
       ? mapped.trim()
       : String(event.userId ?? "").trim();
   if (!id) return null;
-  return { type: "user", id };
+  return { type: "user", id: event[templatePartition]
+    ? hashedId(['relationship-owner-v1',event[templatePartition],id]) : id };
 }
 
 function contextVisibilityKey(event) {
+  if (event[templatePartition]) return hashedId(['visibility-owner-v1',event[templatePartition],event.channel,
+    event.scope,event.scope === 'group' ? event.groupId : event.userId]);
   return event.scope === "group"
     ? hashedId(["conversation-visibility-v1", event.channel, "group", event.groupId])
     : hashedId(["conversation-visibility-v1", event.channel, "private", event.userId]);
@@ -1116,9 +1135,12 @@ export class ConversationState {
             ? projectConversation(raw, bounds.now, bounds)
             : null
           : projectConversation(raw, bounds.now, bounds);
+      const owner = emotionOwner(options.event);
+      const emotion = owner ? this.data.ownerEmotions?.[owner]
+        : config.bridges?.templates?.active ? null : this.data.globalEmotion;
       return {
         conversation,
-        global: projectGlobal(this.data.globalEmotion, bounds.now, bounds.globalTtlMs),
+        global: projectGlobal(emotion, bounds.now, bounds.globalTtlMs),
       };
     });
   }
@@ -1553,7 +1575,10 @@ export class ConversationState {
       }
 
       if (review) {
-        const previousGlobal = this.data.globalEmotion;
+        const owner = emotionOwner(event);
+        const target = owner ? (this.data.ownerEmotions ??= {}) : this.data;
+        const key = owner ?? 'globalEmotion';
+        const previousGlobal = target[key];
         const base = previousGlobal
           ? decayScores(
               previousGlobal.scores,
@@ -1581,7 +1606,7 @@ export class ConversationState {
           },
           base,
         );
-        this.data.globalEmotion = {
+        target[key] = {
           emotion: chooseGlobalEmotion(scores),
           scores,
           updatedAt: now,

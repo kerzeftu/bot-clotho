@@ -1313,6 +1313,19 @@
 
                   <fieldset class="settings-group" id="bridgeInstancesFieldset" tabindex="-1" data-settings-group="connection" data-purpose="connection">
                     <legend>Bridge 平台实例</legend>
+                    <h3>模板连接</h3>
+                    <p class="field-note">先停用旧 QQ、OneBot 和旧实例，再切换模板模式。切换模式需重启服务。保存连接不会登录，启动前必须探测账号并确认人格。</p>
+                    <label class="check-field"><input type="checkbox" id="templateActive"> 使用模板模式（默认关闭）</label>
+                    <div class="action-row">
+                      <button class="secondary-button" type="button" id="templateRefresh">读取模板、人格与状态</button>
+                      <button class="secondary-button" type="button" id="templateImport">导入 JSON</button>
+                      <input hidden type="file" accept=".json,application/json" id="templateFile" aria-label="选择 Bridge 模板文件">
+                    </div>
+                    <p class="field-note" role="status" id="templateNotice">尚未读取目录。仅支持本机 OneBot 11 和 QQ 官方文本驱动。</p>
+                    <div id="templateCatalog" class="form-grid"></div>
+                    <div class="action-row" id="templateTools"></div>
+                    <div class="bridge-instance-list" id="templateConnections"></div>
+                    <h3>旧版连接</h3>
                     <p class="field-note">新实例默认关闭；启用意图在本页实例字段中声明，保存不等于启动。切换模式后需手动重启服务。</p>
                     <div class="form-grid">
                       <label class="field">

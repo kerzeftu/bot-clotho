@@ -1658,7 +1658,229 @@ function fillConfigForm(config) {
     firstDefined(readPath(config, "autonomy.timezone"), "") || "",
   );
   fillBridgeEditor(readPath(config, "bridges"));
+  fillTemplateEditor(config.bridges?.templates);
   state.transportSnapshot = transportSnapshotFromForm();
+}
+
+let templateDraft;
+let templateDirectory;
+const templateNode = id => document.querySelector(`#template${id}`);
+const templateKey = entry => `${entry.template.id}@${entry.template.version}`;
+const templateApi = '/api/bridge-templates';
+
+function fillTemplateEditor(plane) {
+  templateDraft = plane ? JSON.parse(JSON.stringify(plane)) : undefined;
+  templateDirectory = null;
+  const active = templateNode('Active');
+  if (!active) return;
+  active.checked = Boolean(plane?.active);
+  active.onchange = () => {
+    if (!templateDraft || state.settingsLocked) return;
+    templateDraft.active = active.checked;
+    markSettingsDirty();
+  };
+  for (const id of ['Catalog','Tools','Connections']) templateNode(id)?.replaceChildren();
+  templateNode('Notice').textContent = '读取目录后可管理连接。保存不等于启动。';
+  templateNode('Refresh').onclick = refreshTemplates;
+  const file = templateNode('File');
+  templateNode('Import').onclick = () => file.click();
+  file.onchange = async () => {
+    const selected = file.files?.[0];
+    file.value = '';
+    if (!selected || state.settingsLocked || !templateDraft) return;
+    const draft = templateDraft;
+    const notice = templateNode('Notice');
+    try {
+      if (selected.size > 131072) throw new Error('文件不能超过 128 KiB');
+      const source = new TextDecoder('utf-8',{fatal:true}).decode(await selected.arrayBuffer());
+      const {entry} = await requestJson(templateApi,{method:'POST',body:{action:'preview',source}});
+      if (!templateDirectory) await refreshTemplates();
+      if (draft !== templateDraft || !templateDirectory || state.settingsLocked) return;
+      const key = templateKey(entry);
+      if (templateDirectory.catalog.some(item => templateKey(item) === key)) throw new Error('版本已存在，请更换版本号');
+      if (!window.confirm(`导入 ${entry.template.name}（${key}）？\n驱动：${entry.template.driver.id} · ${entry.available ? '仅通过结构校验' : '缺少驱动，无法运行'}\n摘要：${entry.digest}\n不应在模板中包含任何凭据。`)) return;
+      draft.imports.push(source);
+      templateDirectory.catalog.push(entry);
+      markSettingsDirty();
+      renderTemplates();
+      notice.textContent = '已加入草稿，请核对并保存。';
+    } catch (error) { notice.textContent = `未导入：${error.message}`; }
+  };
+}
+
+async function refreshTemplates() {
+  const draft = templateDraft;
+  const notice = templateNode('Notice');
+  if (!draft) return;
+  notice.textContent = '正在读取模板和连接状态…';
+  try {
+    const data = await requestJson(templateApi);
+    if (draft !== templateDraft) return;
+    if (data.version !== state.settingsVersion) throw new Error('配置已变更，请重新核对设置');
+    const imported = await Promise.all(draft.imports.map(async source =>
+      (await requestJson(templateApi,{method:'POST',body:{action:'preview',source}})).entry));
+    if (draft !== templateDraft) return;
+    templateDirectory = {...data,catalog:[...data.catalog.filter(item => item.builtin),...imported]};
+    renderTemplates();
+    notice.textContent = data.restartRequired ? '模式已改变，需在维护窗口重启后再操作。' :
+      !data.personas.length ? '没有可选人格，请先发布人格。' : '目录已更新。模板只通过结构校验，未验证平台兼容性。';
+  } catch (error) { notice.textContent = `读取失败：${error.message}`; }
+}
+
+function templateButton(parent,text,handler) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary-button';
+  button.textContent = text;
+  button.disabled = state.settingsLocked;
+  button.onclick = () => { if (!state.settingsLocked) handler(button); };
+  parent.append(button);
+  return button;
+}
+
+function templateField(parent,title,value,change,choices,type='text') {
+  const label = document.createElement('label');
+  label.className = 'field';
+  const name = document.createElement('span');
+  name.textContent = title;
+  const control = document.createElement(choices ? 'select' : 'input');
+  if (choices) {
+    for (const [id,text,disabled] of choices) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = text;
+      option.disabled = Boolean(disabled);
+      control.append(option);
+    }
+  } else {
+    control.type = type;
+    control.autocomplete = type === 'password' ? 'new-password' : 'off';
+  }
+  control.value = value ?? '';
+  control.disabled = state.settingsLocked;
+  control[choices ? 'onchange' : 'oninput'] = () => {
+    if (!state.settingsLocked) change(control.value);
+  };
+  label.append(name,control);
+  parent.append(label);
+  return control;
+}
+
+function renderTemplates() {
+  const {catalog,personas,instances,restartRequired} = templateDirectory;
+  const {connections,imports} = templateDraft;
+  const area = templateNode('Catalog');
+  const tools = templateNode('Tools');
+  const list = templateNode('Connections');
+  area.replaceChildren(); tools.replaceChildren(); list.replaceChildren();
+  const selector = templateField(area,'模板与版本（可多选，同一模板可重复添加）','',key => {
+    const entry = catalog.find(item => templateKey(item) === key);
+    const selected = selectedTemplates();
+    add.disabled = !selected.length || selected.some(item => !item.available) || state.settingsLocked || connections.length + selected.length > 32;
+    download.disabled = !entry || selected.length !== 1;
+    remove.disabled = !entry || selected.length !== 1 || entry.builtin || connections.some(row => row.templateKey === key) || state.settingsLocked;
+    templateNode('Notice').textContent = entry ? `${key} · ${entry.template.driver.id} · ${entry.available ? '仅校验结构' : '缺少驱动'} · ${Object.entries(entry.template.capabilities).map(([k,v]) => `${k}: ${v.status}`).join('、')}` : '请选择模板';
+  },catalog.map(item => [templateKey(item),`${item.template.name} ${item.template.version}${item.available ? '' : '（不可运行）'}`]));
+  selector.multiple = true;
+  selector.size = Math.min(8,catalog.length + 1);
+  selector.selectedIndex = -1;
+  const selectedTemplates = () => {
+    const keys = new Set(Array.from(selector.selectedOptions, option => option.value));
+    return catalog.filter(item => keys.has(templateKey(item)));
+  };
+  const changed = () => { markSettingsDirty(); renderTemplates(); };
+  const add = templateButton(tools,'为所选模板新增连接',() => {
+    const selected = selectedTemplates();
+    if (!selected.length || selected.some(item => !item.available) || selected.length + connections.length > 32) return;
+    for (const entry of selected) {
+      let n = 1;
+      while (connections.some(row => row.instanceId === `link-${n}`)) n++;
+      connections.push({instanceId:`link-${n}`,label:entry.template.name,templateKey:templateKey(entry),digest:entry.digest,personaId:'',settings:{}});
+    }
+    changed();
+    list.lastElementChild?.querySelector('input')?.focus();
+  });
+  const remove = templateButton(tools,'卸载未引用的导入版',() => {
+    const index = imports.findIndex(source => {
+      const item = JSON.parse(source);
+      return `${item.id}@${item.version}` === selector.value;
+    });
+    if (index < 0 || !window.confirm(`从草稿移除 ${selector.value}？`)) return;
+    imports.splice(index,1);
+    templateDirectory.catalog = catalog.filter(item => templateKey(item) !== selector.value);
+    changed();
+  });
+  const download = templateButton(tools,'导出单个模板',() => {
+    const [entry] = selectedTemplates();
+    if (!entry) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(entry.template,null,2)],{type:'application/json'}));
+    link.download = `${templateKey(entry)}.bridge.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),1000);
+  });
+  add.disabled = remove.disabled = download.disabled = true;
+  for (const row of connections) {
+    const box = document.createElement('fieldset');
+    box.className = 'bridge-instance-editor';
+    const title = document.createElement('legend');
+    const status = instances.find(item => item.instanceId === row.instanceId);
+    title.textContent = `${row.templateKey} · ${status?.state ?? '未保存'} ${status?.error ?? ''}`;
+    const grid = document.createElement('div');
+    grid.className = 'form-grid';
+    const actions = document.createElement('div');
+    actions.className = 'action-row';
+    box.append(title,grid,actions); list.append(box);
+    const update = (object,key,value) => {
+      if (value === '') delete object[key]; else object[key] = value;
+      markSettingsDirty();
+    };
+    templateField(grid,'连接 ID（小写字母开头）',row.instanceId,v => update(row,'instanceId',v));
+    templateField(grid,'连接别名',row.label,v => update(row,'label',v));
+    templateField(grid,'已发布人格',row.personaId,v => update(row,'personaId',v),[['','请选择人格'],...personas.map(p => [p.id,`${p.name} · ${p.id} v${p.revision}`])]);
+    const entry = catalog.find(item => templateKey(item) === row.templateKey);
+    for (const field of entry?.template.fields ?? []) {
+      const secret = field.type === 'secret';
+      const object = secret ? row : row.settings;
+      const key = secret ? 'secret' : field.key;
+      templateField(grid,field.label + (secret ? '（原连接同地址留空保留）' : ''),object[key],v =>
+        update(object,key,field.type === 'integer' && v ? Number(v) : v),null,secret ? 'password' : field.type === 'integer' ? 'number' : 'text');
+    }
+    if (status && !restartRequired && templateDraft.active) {
+      const stop = ['online','draining','starting'].includes(status.state);
+      templateButton(actions,stop ? '停止连接' : '探测并核对账号',button => runTemplateCommand(row,stop,button));
+    }
+    templateButton(actions,'移除连接',() => {
+      if (!window.confirm(`保存后会停止并移除 ${row.label}，不会解除账号绑定。继续？`)) return;
+      connections.splice(connections.indexOf(row),1); changed(); selector.focus();
+    });
+  }
+}
+
+async function runTemplateCommand(row,stop,button) {
+  const notice = templateNode('Notice');
+  const body = {instanceId:row.instanceId,expectedVersion:state.settingsVersion};
+  const command = async (action,extra) => (await requestJson(templateApi,{method:'POST',body:{...body,action,...extra}})).result;
+  button.disabled = true;
+  try {
+    if (draftDiffSnapshot().edits.bridges) throw new Error('请先核对并保存连接草稿');
+    if (stop) {
+      if (!window.confirm(`停止 ${row.label}？已开始的发送会等待结算。`)) return;
+      notice.textContent = '等待在途发送结束…';
+      await command('stop');
+    } else {
+      notice.textContent = '正在探测账号，不会启动收发…';
+      const info = await command('probe');
+      if (info.owner) throw new Error('账号已有运行连接，请先停机');
+      const change = info.personaId && info.personaId !== info.requestedPersonaId;
+      if (!window.confirm(`账号 ${info.accountHint} · 当前人格 ${info.personaId ?? '未绑定'}（版本 ${info.bindingRev}）\n目标人格 ${info.requestedPersonaId}\n${change ? '确认换绑？换绑后保持停止，需另行启动。' : '确认绑定并启动收发？'}`)) {
+        notice.textContent = '已取消，未启动或换绑。'; return;
+      }
+      await command(change ? 'switch' : 'start',{confirmation:info.confirmation,expectedRev:info.bindingRev});
+    }
+    await refreshTemplates();
+  } catch (error) { notice.textContent = `操作未完成：${error.message}。请刷新状态核实，不会自动重试。`; }
+  finally { button.disabled = state.settingsLocked; }
 }
 
 function fillBridgeEditor(bridges) {
@@ -2423,6 +2645,7 @@ function collectConfigPatch() {
     onebot,
     bridges: bridgeConfigPatch(
       {
+        templates: templateDraft,
         mode: elements.bridgeMode.value,
         qzoneInstanceId: elements.bridgeQzoneInstanceId.value.trim(),
       },
@@ -2720,6 +2943,9 @@ const SETTINGS_FIELD_INDEX = [
   ["bridges.mode", "bridgeMode", "Bridge 配置模式", "connection"],
   ["bridges.qzoneInstanceId", "bridgeQzoneInstanceId", "空间实例 ID", "connection"],
   ["bridges.instances", "bridgeInstancesFieldset", "Bridge 平台实例", "connection"],
+  ["bridges.templates.active", "templateActive", "Bridge 模板模式", "connection"],
+  ["bridges.templates.imports", "templateImport", "导入 JSON 模板与版本", "connection"],
+  ["bridges.templates.connections", "templateRefresh", "模板连接与人格绑定、探测、启动和停止", "connection"],
   ["demo", "demoMode", "演示模式", "runtime"],
   ["policy.autoActions", "policyAutoActions", "允许自动行动", "runtime"],
   ["policy.paused", "policyPaused", "暂停机器人", "runtime"],
@@ -9886,6 +10112,15 @@ function formatConfigValue(value, { secret = false } = {}) {
   if (value === undefined) return "（服务端未返回）";
   if (value === null) return "（空）";
   if (typeof value === "boolean") return value ? "开启" : "关闭";
+  if (Array.isArray(value) && value.length && value.every(item => item?.templateKey)) {
+    return value.map(row => `${row.label} (${row.instanceId}) · ${row.templateKey} → ${row.personaId || '未选择'}${row.secret ? ' · 更新凭据' : ''}`).join('、');
+  }
+  if (Array.isArray(value) && value.length && value.every(item => typeof item === 'string' && item.trimStart().startsWith('{'))) {
+    return value.map(item => {
+      try { const t = JSON.parse(item); return t.kind === 'clotho.bridge' ? `${t.id}@${t.version}` : item; }
+      catch { return item; }
+    }).join('、');
+  }
   if (Array.isArray(value)) return value.length ? value.map(String).join("、") : "（空列表）";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
@@ -10045,7 +10280,7 @@ function conflictEntries(freshConfig, draft) {
     if (!draftChanged) continue;
     const serverValue = serverFlat.get(path);
     // 脱敏响应无法证明秘密未变；409后必须明确确认，不能自动重提。
-    const secret = isSecretConfigPath(path);
+    const secret = isSecretConfigPath(path) || (path === 'bridges.templates.connections' && draftValue.some(row => row.secret));
     if (!secret && JSON.stringify(serverValue) === JSON.stringify(baseValue)) continue;
     if (!secret && JSON.stringify(serverValue) === JSON.stringify(draftValue)) continue;
     entries.push({
@@ -10191,6 +10426,13 @@ function applyReviewChoices() {
     const choice = taskState.reviewChoices[entry.path];
     if (!choice) {
       unresolved.push(entry.label);
+      continue;
+    }
+    if (entry.path.startsWith('bridges.templates.')) {
+      if (choice === 'theirs') {
+        const key = entry.path.slice('bridges.templates.'.length);
+        fillTemplateEditor({ ...templateDraft, [key]: entry.serverValue });
+      }
       continue;
     }
     if (entry.structural) {

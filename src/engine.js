@@ -48,6 +48,7 @@ import {
   eventSourceIds,
   routeForEvent,
   routeIdForEvent,
+  templatePartition,
 } from "./core/conversation.js";
 import { extractQzonePostLinks } from "./qzone-links.js";
 import { loadPersonaSnapshot } from "./persona/loader.js";
@@ -584,6 +585,7 @@ export class Engine {
   }
 
   _memoryKey(event, config) {
+    if (event[templatePartition]) return safeKey(['bound-memory-v1', conversationKeyFor(event)]);
     if (event.scope === "group") {
       return safeKey(["group-memory", event.channel, event.groupId]);
     }

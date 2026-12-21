@@ -144,6 +144,7 @@ export function bridgeConfigPatch(
     mode: source.mode === "managed" ? "managed" : "legacy",
     qzoneInstanceId: trimOr(source.qzoneInstanceId),
     instances: bridgeInstancesPatch(drafts, baselineInstances),
+    ...(source.templates ? { templates: JSON.parse(JSON.stringify(source.templates)) } : {}),
   };
 }
 

@@ -189,6 +189,8 @@ function normalizePolicy(value) {
   };
 }
 
+import { reservationOwner } from './budget-owner.js';
+
 function parseReserveInput(input) {
   if (!isRecord(input)) throw new TypeError("reserve 需要一个普通对象");
   const requestId = requireRequestId(input.requestId);
@@ -460,7 +462,10 @@ export class BudgetService {
   async reserve(input) {
     let parsed;
     try {
-      parsed = parseReserveInput(input);
+      const request = parseReserveInput(input);
+      const scope = reservationOwner(request.routeId);
+      parsed = { ...request, routeId: request.routeId ?? scope?.routeId ?? null,
+        templateOwner: scope?.owner ?? null };
     } catch (error) {
       return fail(BUDGET_ERROR.INVALID_ARGUMENT, error.message);
     }
@@ -488,7 +493,7 @@ export class BudgetService {
     const existingRow = this.#selectRow(db, input.requestId);
     if (existingRow) {
       const existing = this.#toRecord(existingRow);
-      if (!this.#sameReservation(existing, input)) {
+      if (existingRow.template_owner !== input.templateOwner || !this.#sameReservation(existing, input)) {
         return fail(
           BUDGET_ERROR.REQUEST_CONFLICT,
           `requestId ${input.requestId} 已存在且本次参数不同`,
@@ -624,8 +629,8 @@ export class BudgetService {
         request_id, turn_id, action_id, route_id, bucket, period_key, currency,
         reserved_micros, actual_micros, reserved_tokens, actual_tokens, status,
         debug_session_id, ignore_cost, usage_json, created_at, updated_at,
-        submitted_at, settled_at, released_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        submitted_at, settled_at, released_at, template_owner
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       input.requestId,
       input.turnId,
@@ -647,6 +652,7 @@ export class BudgetService {
       null,
       null,
       null,
+      input.templateOwner,
     );
 
     return ok(this.#toRecord(this.#selectRow(db, input.requestId)));
@@ -833,6 +839,13 @@ export class BudgetService {
       .prepare("SELECT * FROM budget_requests WHERE period_key = ?")
       .all(periodKey);
     const aggregate = aggregateRows(rows);
+    const groups = Map.groupBy(rows.filter(row => row.template_owner), row => row.template_owner);
+    const byTemplateOwner = Array.from(groups, ([owner, items]) => {
+      const usage = aggregateRows(items);
+      return {...JSON.parse(owner), requests:usage.requests, byStatus:usage.byStatus,
+        usedMicros: usage.moneyVerified && usage.currencies.size <= 1 ? usage.usedMicros : null,
+        usedTokens: usage.tokensVerified ? usage.usedTokens : null};
+    });
     const periodCurrencies = [...aggregate.currencies];
     const currency =
       periodCurrencies.length === 1
@@ -871,6 +884,7 @@ export class BudgetService {
       moneyVerified: aggregate.moneyVerified,
       tokensVerified: aggregate.tokensVerified,
       byStatus: aggregate.byStatus,
+      ...(byTemplateOwner.length ? { byTemplateOwner } : {}),
       byBucket: aggregate.byBucket,
       currencies: periodCurrencies,
     });
