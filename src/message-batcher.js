@@ -228,7 +228,7 @@ export function sleepWithSignal(ms, signal, {
   });
 }
 
-function conversationKey(event) {
+function conversationKey(event, turn) {
   const route = routeForEvent(event);
   if (route) {
     return JSON.stringify([
@@ -238,6 +238,8 @@ function conversationKey(event) {
       route.conversationType,
       route.conversationId,
       event.userId,
+      // Never fold a previous connection's supplements into a new persona.
+      ...(turn ? [turn.lease.epoch, turn.lease.bindingRev, turn.packageRev] : []),
     ]);
   }
   return JSON.stringify([
@@ -275,11 +277,13 @@ export class MessageBatcher {
 
   enqueue(event, context = {}) {
     if (this._stopped) return { status: "stopped" };
+    const turn = context?.adapter?.templateTurn;
+    if (turn && !context.adapter.current()) return { status:'cancelled' };
     const seenKey = this._seenKey(event);
     if (this._seen.has(seenKey)) return { status: "duplicate" };
     this._rememberSeen(seenKey);
 
-    const key = conversationKey(event);
+    const key = conversationKey(event, turn);
     let state = this._states.get(key);
     if (!state) {
       state = {

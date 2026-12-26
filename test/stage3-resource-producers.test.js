@@ -9,7 +9,7 @@ import { QzoneCommentsManager } from "../src/qzone-comments.js";
 import { StickerLibrary } from "../src/stickers.js";
 
 const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z4xQAAAAASUVORK5CYII=",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
   "base64",
 );
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -190,7 +190,7 @@ test("sticker classification is an independent sticker work using scope.chat", a
   assert.equal(chat.config.temperature, 0.2);
   assert.equal(chat.timeoutMs, 25_000);
   assert.match(chat.imageUrls[0], /^data:image\/png;base64,/);
-  assert.deepEqual(stage3.events, ["chat", "beforeCommit", "canLearn"]);
+  assert.deepEqual(stage3.events, ["beforeCommit", "canLearn", "chat", "beforeCommit", "canLearn"]);
 
   const index = JSON.parse(
     await readFile(path.join(root, "data", "stickers", "index.json"), "utf8"),
@@ -202,7 +202,7 @@ test("sticker classification is an independent sticker work using scope.chat", a
   assert.deepEqual(index.items[0].sourceEventIds, ["ev:1"]);
 });
 
-test("debug sticker classification is paid but writes no normal sticker or reject record", async (t) => {
+test("debug denies sticker learning before paid classification and writes no record", async (t) => {
   const stage3 = stickerStage3({ mode: "debug" });
   const { library, root, rawCalls } = await stickerFixture(t, { stage3 });
 
@@ -210,8 +210,8 @@ test("debug sticker classification is paid but writes no normal sticker or rejec
 
   assert.deepEqual(result, { saved: false, reason: "learning_denied" });
   assert.equal(rawCalls.length, 0);
-  assert.equal(stage3.chatCalls.length, 1);
-  assert.deepEqual(stage3.events, ["chat", "beforeCommit", "canLearn"]);
+  assert.equal(stage3.chatCalls.length, 0);
+  assert.deepEqual(stage3.events, ["beforeCommit", "canLearn"]);
   await assert.rejects(readFile(path.join(root, "data", "stickers", "index.json")), {
     code: "ENOENT",
   });
@@ -227,8 +227,8 @@ test("closed sticker scope drops the late result without writing", async (t) => 
   const result = await library.observe(stickerEvent(), stickerConfig(), stickerProvenance());
 
   assert.deepEqual(result, { saved: false, reason: "commit_denied" });
-  assert.equal(stage3.chatCalls.length, 1);
-  assert.deepEqual(stage3.events, ["chat", "beforeCommit"]);
+  assert.equal(stage3.chatCalls.length, 0);
+  assert.deepEqual(stage3.events, ["beforeCommit"]);
   await assert.rejects(readFile(path.join(root, "data", "stickers", "index.json")), {
     code: "ENOENT",
   });

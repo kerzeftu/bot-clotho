@@ -158,6 +158,7 @@ async function fixture(t, options = {}) {
     conversationState: options.conversationState,
     userUnderstanding: options.userUnderstanding,
     governance: options.governance,
+    templateHost: options.templateHost,
   });
   const address = await listenLocal(server, 0);
   t.after(
@@ -179,6 +180,25 @@ async function fixture(t, options = {}) {
     published: () => published,
   };
 }
+
+test('Bridge template control uses authenticated local API, preview never runs driver',async t => {
+  let calls = 0;
+  const app = await fixture(t,{templateHost:{status:()=>[],command(){calls++;throw new Error('VERSION_CONFLICT');}}});
+  const url = `${app.base}/api/bridge-templates`;
+  assert.equal((await fetch(url)).status,401);
+  const headers = {...auth(app.token),'Content-Type':'application/json'};
+  const get = await fetch(url,{headers});
+  const result = await get.json();
+  assert.equal(result.catalog.length,7);
+  assert.deepEqual(result.instances,[]);
+  const post = data => fetch(url,{method:'POST',headers,body:JSON.stringify(data)});
+  const invalid = await post({action:'preview',source:'synthetic-secret'});
+  assert.equal(invalid.status,400);
+  assert.doesNotMatch(await invalid.text(),/synthetic-secret/);
+  assert.equal(calls,0);
+  assert.equal((await post({action:'probe',instanceId:'a',expectedVersion:1})).status,409);
+  assert.equal(calls,1);
+});
 
 function auth(token) {
   return { authorization: `Bearer ${token}` };

@@ -224,6 +224,9 @@ export class PersonaRuntime {
         `读取人格运行时配置失败：${error?.message ?? "unknown"}`,
       );
     }
+    // A template has no global persona. This also covers background/scenario
+    // lookups where the caller has only a route rather than a live adapter.
+    if (config?.bridges?.templates?.active === true) return ok('strict');
     const mode = config?.persona?.runtimeMode;
     if (mode === "legacy-global" || mode === "strict") return ok(mode);
     if (mode === undefined) return ok("strict");
@@ -237,11 +240,21 @@ export class PersonaRuntime {
     if (accountId !== null) {
       const result = await this.#accountService.getAccount(accountId);
       if (!result?.ok) return result;
+      if (routeId !== null && this.#getConfig?.()?.bridges?.templates?.active) {
+        const route = parseRouteId(routeId);
+        const account = result.value;
+        if (!route || route.platform !== account.platform || route.namespace !== account.namespace ||
+            route.botAccountId !== account.nativeId) return fail('ACCOUNT_MISMATCH','模板账号与路由不符');
+      }
       return result;
     }
     const route = parseRouteId(routeId);
     if (!route) return fail("INVALID_ROUTE", "routeId 不是可信的五元组路由键");
-    return this.#accountService.resolveAccountForRoute(route);
+    const result = await this.#accountService.resolveAccountForRoute(route);
+    if (result.ok && this.#getConfig?.()?.bridges?.templates?.active && result.value.nativeId !== route.botAccountId) {
+      return fail('ACCOUNT_MISMATCH','模板路由必须匹配核验的外部账号');
+    }
+    return result;
   }
 
   async #legacyResult({

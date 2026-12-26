@@ -176,6 +176,11 @@ const MIGRATIONS = Object.freeze([
     mainSql: backgroundLearningMainSql,
     yearSql: backgroundLearningYearSql,
   }),
+  Object.freeze({
+    version: 21,
+    mainSql: 'ALTER TABLE budget_requests ADD COLUMN template_owner TEXT;',
+    yearSql: 'SELECT 1;',
+  }),
 ]);
 
 function ensurePrivateDirectory(directory) {

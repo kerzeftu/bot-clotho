@@ -31,6 +31,7 @@ export class QQAdapter {
     timers = globalThis,
     random = Math.random,
     guardSend = null,
+    templateSession = null,
   } = {}) {
     if (typeof getConfig !== "function") throw new TypeError("getConfig must be a function");
     if (guardSend !== null && typeof guardSend !== "function") {
@@ -69,9 +70,19 @@ export class QQAdapter {
     this._lastSeq = null;
     this._heartbeatsOutstanding = 0;
     this._msgSequences = new Map();
-    this._namespace = "default";
+    this._templateSession = templateSession;
+    this._namespace = templateSession ? 'qq-official' : 'default';
+    this._verifiedBotId = null;
     this._epoch = randomUUID();
     this._sequence = 0;
+  }
+
+  async probeBotId() {
+    const config = this._readConfig();
+    const token = await this._getAccessToken(config);
+    const response = await this._request(config, 'GET', '/users/@me', undefined, token);
+    if (!response.ok) throw this._httpError(response, 'QQ_PROBE_FAILED');
+    return parseJsonResponse(response, 'QQ_PROBE_INVALID')?.id;
   }
 
   async start(onMessage) {
@@ -426,6 +437,15 @@ export class QQAdapter {
     if (op !== 0) return;
 
     if (payload.t === "READY") {
+      if (this._templateSession) {
+        const id = d?.user?.id;
+        if (!id || typeof id !== 'string' || this._verifiedBotId) {
+          this._templateSession.lost('ACCOUNT_MISMATCH');
+          return;
+        }
+        this._verifiedBotId = id;
+        this._templateSession.verified(id);
+      }
       this._sessionId = String(d?.session_id ?? "");
       this._ready = true;
       this._state = "ready";
@@ -443,7 +463,7 @@ export class QQAdapter {
     if (payload.t !== "C2C_MESSAGE_CREATE" && payload.t !== "GROUP_AT_MESSAGE_CREATE") return;
     const sequence = this._sequence + 1;
     const fact = normalizeQqEvent(payload.t, d, {
-      botAccountId: this._lastConfig?.appId ?? "",
+      botAccountId: this._templateSession ? this._verifiedBotId : (this._lastConfig?.appId ?? ""),
       namespace: this._namespace,
       epoch: this._epoch,
       sequence,
@@ -524,6 +544,7 @@ export class QQAdapter {
   }
 
   _handleClose(code, reason, generation) {
+    if (this._templateSession) this._templateSession.lost('DISCONNECTED');
     if (!this._running || generation !== this._generation) return;
     this._connected = false;
     this._ready = false;
@@ -595,6 +616,7 @@ export class QQAdapter {
   }
 
   _scheduleReconnect(generation, customDelay) {
+    if (this._templateSession) return this._templateSession.lost('DISCONNECTED');
     if (!this._running || generation !== this._generation || this._reconnectTimer) return;
     const maxAttempts = this._lastConfig.maxReconnectAttempts;
     if (this._reconnectAttempts >= maxAttempts) {

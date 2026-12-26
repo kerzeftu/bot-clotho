@@ -147,6 +147,81 @@ function runtimeFor(fixture, options = {}) {
   });
 }
 
+import { TemplateOwners } from '../src/bridges/template-owners.js';
+import { MessageBatcher } from '../src/message-batcher.js';
+
+test('模板同群同消息按账号隔离，缺失或错配路由不回退，旧代次不合并',async t => {
+  const c = await openFixture(t);
+  const runtime = runtimeFor(c,{getConfig:()=>({persona:{runtimeMode:'legacy-global'},bridges:{templates:{active:true}}})});
+  const owners = new TemplateOwners({accountService:c.accountService,personaRuntime:runtime,snapshotService:c.snapshots});
+  const batcher = new MessageBatcher({handler:async()=>{},silentMs:60000});
+  t.after(()=>batcher.stop());
+  const rows=[];
+  for (const nativeId of ['101','102']) {
+    const {personaId}=await createPublishedPersona(c,'人格'+nativeId);
+    const args={driverId:'onebot11',nativeId,instanceId:'demo'+nativeId,expectedNativeId:nativeId,expectedRev:0,personaId};
+    const lease=await owners.acquire(args);
+    const route={platform:'onebot',namespace:'default',botAccountId:nativeId,conversationType:'group',conversationId:'888'};
+    const event={id:'same',userId:'333',fact:{route}};
+    const adapter={templateTurn:await owners.turn(lease),current:()=>owners.current(lease)};
+    const routeId=routeKey(route);
+    assert.equal(valueOf(await runtime.resolve({routeId,purpose:'chat'})).personaId,personaId);
+    assert.equal(batcher.enqueue(event,{adapter}).status,'batched');
+    rows.push({lease,routeId,event,adapter,args});
+  }
+  const [a,b]=rows;
+  expectFail(await runtime.resolve({accountId:a.lease.accountId,routeId:b.routeId,purpose:'chat'}),'ACCOUNT_MISMATCH');
+  assert.equal((await runtime.resolve({purpose:'chat'})).ok,false);
+  await owners.release(a.lease);
+  assert.equal(batcher.enqueue({...a.event,id:'new'},{adapter:a.adapter}).status,'cancelled');
+  const next=await owners.acquire({...a.args,expectedRev:1});
+  const adapter={templateTurn:await owners.turn(next),current:()=>owners.current(next)};
+  assert.equal(batcher.enqueue({...a.event,id:'new'},{adapter}).status,'batched');
+  assert.equal(batcher._states.size,3);
+  assert.equal(batcher.cancelAccount('101'),2);
+  assert.equal(batcher.cancelAccount('102'),1);
+  await Promise.all([owners.release(next),owners.release(b.lease)]);
+});
+
+test('模板连接：跨 namespace 实号互斥，官方主体独立，停止排空与重启 CAS', async t => {
+  const c = await openFixture(t);
+  const a = await createPublishedPersona(c,'甲');
+  const b = await createPublishedPersona(c,'乙');
+  const make = () => new TemplateOwners({accountService:c.accountService, personaRuntime:runtimeFor(c), snapshotService:c.snapshots});
+  const owners = make();
+  const input = { driverId:'onebot11', nativeId:'12345', expectedNativeId:'12345', instanceId:'one', personaId:a.personaId, expectedRev:0 };
+  await assert.rejects(owners.acquire({...input,nativeId:'12346'}), /ACCOUNT_MISMATCH/);
+  const existing = valueOf(await c.accountService.registerAccount({platform:'onebot',namespace:'old', nativeId:'12345'}));
+  const [first,duplicate] = await Promise.allSettled([owners.acquire(input),owners.acquire({...input,instanceId:'two',namespace:'other'})]);
+  assert.equal(first.status,'fulfilled',first.reason?.message);
+  assert.match(duplicate.reason.message,/OWNER_CONFLICT/);
+  const lease = first.value;
+  assert.equal(lease.accountId,existing.accountId);
+  const official = await owners.acquire({...input,driverId:'qq-official',instanceId:'bot',personaId:b.personaId});
+  assert.notEqual(official.accountId,lease.accountId);
+  const turn = await owners.turn(lease);
+  assert.equal(turn.snapshot.name,'甲');
+  const sent = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const delivery = owners.transport(turn,() => { started.resolve(); return sent.promise; });
+  await started.promise;
+  const closing = owners.release(lease);
+  await assert.rejects(owners.transport(turn,() => assert.fail()), /EPOCH_STALE/);
+  const change = {...input,expectedRev:1,personaId:b.personaId};
+  await assert.rejects(owners.switchPersona(change), /OWNER_CONFLICT/);
+  sent.resolve('unknown');
+  assert.equal(await delivery,'unknown');
+  await closing;
+  await assert.rejects(owners.acquire(change), /BINDING_CONFLICT/);
+  await owners.switchPersona(change);
+  await assert.rejects(owners.switchPersona(change), /BINDING_CONFLICT/);
+  const restarted = make();
+  const next = await restarted.acquire({...change,expectedRev:2});
+  assert.notEqual(next.epoch,lease.epoch);
+  assert.equal((await restarted.turn(next)).snapshot.name,'乙');
+  await assert.rejects(restarted.turn(lease), /EPOCH_STALE/);
+});
+
 const ROUTE = Object.freeze({
   platform: "qq",
   namespace: "default",

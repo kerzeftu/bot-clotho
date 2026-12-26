@@ -1012,6 +1012,33 @@ test("#applyPresetButton enables when presetDraft has entries and stays disabled
 
 // ---------- 6. Bridge switch uses saved expectedAccountId & renderConnectionDetail formatting ----------
 
+test('template selection starts empty, supports multiple templates and repeated instances without startup',async () => {
+  const {builtinTemplates} = await import('../src/bridges/template-catalog.js');
+  const env = await bootHarness({label:'template-multi',hash:'#/connections/config',fetchHandler:async url => {
+    if (url === '/api/settings') return jsonResponse({ok:true,version:4,config:baseConfig()});
+    if (url === '/api/bridge-templates') return jsonResponse({ok:true,version:4,catalog:builtinTemplates,instances:[],personas:[{id:'p',name:'P',revision:1}]});
+    return jsonResponse({ok:true});
+  }});
+  const node = id => env.nodes.get(`#template${id}`);
+  await node('Refresh').onclick();
+  for (const count of [2,1]) {
+    const picker = node('Catalog').querySelector('select');
+    assert.ok(picker,flattenText(node('Notice')));
+    assert.equal(picker.selectedIndex,-1);
+    assert.equal(picker.multiple,true);
+    const add = node('Tools').children[0];
+    assert.equal(add.disabled,true);
+    picker.selectedOptions = picker.children.slice(0,count);
+    picker.value = picker.selectedOptions[0].value;
+    picker.onchange();
+    assert.equal(add.disabled,false);
+    add.onclick();
+  }
+  assert.equal(node('Connections').children.length,3);
+  assert.deepEqual(node('Connections').children.map(box=>box.querySelector('input').value),['link-1','link-2','link-3']);
+  assert.equal(env.requests.some(r=>r.url==='/api/bridge-templates' && r.method==='POST'),false);
+});
+
 test("bridge switch sends saved expectedAccountId (not unsaved form draft) and renders readable capabilities and owner", async () => {
   const bridgePayload = {
     ok: true,
@@ -1630,6 +1657,8 @@ test("settings search and command palette tolerate Chinese near spellings, techn
   assert.match(labels, /单轮表达单元上限/);
   assert.match(labels, /gateway\.maxUnits/);
 
+  results = await searchSettings('压缩 ＫｉＢ');
+  assert.match(flattenText(results), /media\.imageCompression\.targetKiB/);
   results = await searchSettings("回复随机毒");
   assert.match(
     results.children.map((child) => flattenText(child)).join(" | "),
@@ -1688,6 +1717,7 @@ test("settings search and command palette tolerate Chinese near spellings, techn
 test("gateway expression limits are editable, searchable, reviewed and saved through the existing draft flow", async () => {
   const config = baseConfig();
   config.gateway = { ...config.gateway, maxUnits: 3, typoProbability: 0.02 };
+  config.media.imageCompression.enabled = false;
   let saveBody = null;
   const env = await bootHarness({
     label: "gateway-settings-draft",
@@ -1720,9 +1750,14 @@ test("gateway expression limits are editable, searchable, reviewed and saved thr
   assert.equal(env.nodes.get("#draftActionBar").hidden, false);
   assert.match(env.nodes.get("#draftBarText").textContent, /2 项未保存配置变更/);
 
+  assert.equal(env.nodes.get('#compressTarget').value, '512');
+  env.nodes.get('#compressTarget').value = '256';
+  env.nodes.get('#compressEnabled').checked = true;
+  await env.fire('#configForm', 'input');
   await env.fire("#draftBarReviewButton", "click");
   await env.fireHash();
   const diffText = flattenText(env.nodes.get("#reviewDiff"));
+  assert.match(diffText, /图片压缩目标大小/);
   assert.match(diffText, /单轮表达单元上限/);
   assert.match(diffText, /轻微错字概率/);
 
@@ -1731,4 +1766,6 @@ test("gateway expression limits are editable, searchable, reviewed and saved thr
   assert.ok(saveBody, "submitting the reviewed config must issue a PATCH");
   assert.equal(saveBody.expectedVersion, 1);
   assert.deepEqual(saveBody.patch.gateway, { maxUnits: 5, typoProbability: 0.04 });
+  assert.equal(saveBody.patch.media.imageCompression.targetKiB, 256);
+  assert.equal(saveBody.patch.media.imageCompression.enabled, true);
 });

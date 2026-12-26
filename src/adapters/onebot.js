@@ -1018,6 +1018,13 @@ export class OneBotAdapter {
       return;
     }
 
+    if (this._verification.required && this._verification.verified && payload.self_id != null &&
+        String(payload.self_id) !== this._verification.observedAccountId) {
+      this._verification.verified = false;
+      this._verification.state = 'mismatch';
+      this._setState('account-mismatch');
+      return;
+    }
     if (payload.post_type === "meta_event") {
       this._selfId = String(payload.self_id ?? this._selfId ?? "");
       this._applyAccountStatus(payload.status);

@@ -2,6 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 
 import { routeKey } from "../core/keys.js";
+import { templatePartition } from '../core/conversation.js';
+import { withBudgetOwner } from './budget-owner.js';
+import { relationshipSubject } from '../conversation-state.js';
 import {
   canFirstContactEvent,
   canGroupParticipationEvent,
@@ -922,8 +925,10 @@ export class Stage3Hub {
     }
     try {
       const settings = isPlainObject(config.rhythm) ? config.rhythm : {};
+      const partition = origin.event?.[templatePartition];
+      const personaId = partition ? `template:${createHash('sha256').update(partition).digest('hex')}` : 'alice';
       await this.#rhythm.ensureDay({
-        personaId: "alice",
+        personaId,
         timeZone: this.#timeZone,
         config: {
           wakeHour: settings.wakeHour,
@@ -931,7 +936,7 @@ export class Stage3Hub {
         },
       });
       const current = await this.#rhythm.current({
-        personaId: "alice",
+        personaId,
         timeZone: this.#timeZone,
       });
       const state = current?.ok ? current.value?.state : null;
@@ -966,7 +971,7 @@ export class Stage3Hub {
     let closeness = 0;
     try {
       const view = await this.#relationships.get(
-        { type: "user", id: subjectId },
+        event?.[templatePartition] ? relationshipSubject(event, origin.config) : { type: "user", id: subjectId },
         { known: false },
       );
       closeness = view?.ok ? Number(view.value?.closeness ?? 0) : 0;
@@ -1295,7 +1300,7 @@ export class Stage3Hub {
       }
       try {
         const value = await this.#store.run(work.scope, () =>
-          work.fn(work.scope),
+          withBudgetOwner(work.origin.event, () => work.fn(work.scope)),
         );
         work.value = value;
         work.businessOk = true;

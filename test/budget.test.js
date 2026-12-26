@@ -5,6 +5,24 @@ import path from "node:path";
 import test from "node:test";
 
 import { BudgetError, BudgetService } from "../src/hub/budget.js";
+import { budgetOwner, ownerForLease, withBudgetOwner } from '../src/hub/budget-owner.js';
+
+test('template budget attribution is pinned at reserve, separate under one global cap',async t => {
+  const {service} = await createHarness(t,{policy:{maxRequestsPerDay:2}});
+  const route = {platform:'onebot',namespace:'default',botAccountId:'bot-fixture',conversationType:'private',conversationId:'peer-fixture'};
+  const run = (bindingRev,requestId) => withBudgetOwner({fact:{route},[budgetOwner]:ownerForLease({
+    accountId:'account-fixture',personaId:`persona-${bindingRev}`,bindingRev,instanceId:'instance-fixture',
+  })},()=>service.reserve({requestId,bucket:'passive',reservedTokens:bindingRev}));
+  value(await run(1,'first'));
+  assert.equal((await run(2,'first')).ok,false);
+  value(await run(2,'second'));
+  assert.equal((await run(3,'third')).ok,false);
+  const groups = value(await service.summary()).byTemplateOwner;
+  assert.deepEqual(groups.map(x=>[x.bindingRev,x.usedTokens,x.usedMicros]).sort(),[[1,1,null],[2,2,null]]);
+  assert.equal(groups[0].account,groups[1].account);
+  assert.notEqual(groups[0].persona,groups[1].persona);
+  assert.doesNotMatch(JSON.stringify(groups),/fixture|persona-/);
+});
 import { mainSql, yearSql } from "../src/storage/migrations/006-budget.js";
 import { SqliteStorage } from "../src/storage/sqlite.js";
 
@@ -48,7 +66,7 @@ test("006 迁移可重复执行且不回退已注册迁移表", async (t) => {
   // 迁移 013（空间场景）、014（资源）、015（输入媒体）、016（生成媒体）、017（记忆 v1）为后续批次新增；
   // 这里只同步“已注册迁移表”的最终真实版本，不改 006 的幂等语义。
   assert.deepEqual(versions, [
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20,
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21,
   ]);
 
   storage.transaction((db) => db.exec(mainSql));

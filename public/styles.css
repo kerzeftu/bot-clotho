@@ -1840,6 +1840,24 @@ button.context-item:hover,
   margin-top: 10px;
 }
 
+#templateCatalog .field {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+#templateCatalog select[multiple] {
+  height: auto;
+  max-width: 100%;
+}
+
+#templateConnections .bridge-instance-editor,
+#templateConnections legend,
+#templateNotice {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
 .bridge-instance-editor {
   padding: 12px;
   background: var(--surface-muted);

@@ -49,7 +49,7 @@ export function createReadAdapter({
       visibleText = typeof result === "string" ? result : "";
     }
     if (withContext && stateKey && typeof conversationState.context === "function") {
-      const result = await conversationState.context(stateKey, config, at ?? now(), { access: acc });
+      const result = await conversationState.context(stateKey, config, at ?? now(), { access: acc, event });
       conversationContext = result && typeof result === "object" ? result : null;
       contextText = typeof result === "string" ? result : "";
     }

@@ -6,10 +6,15 @@
  * 保持原有 channel/scope/conversationId 键，避免旧历史失效。
  */
 import { routeKey } from "./keys.js";
+import { createHash } from 'node:crypto';
 
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+// Host-only partition marker. Object spreads preserve it across a batch;
+// platform JSON cannot inject it or serialize it into a ledger/model payload.
+export const templatePartition = Symbol('verified template partition');
 
 export function routeForEvent(event) {
   const route = event?.fact?.route;
@@ -39,6 +44,13 @@ export function legacyConversationKey(event) {
 /** Engine 历史/生成队列键：有 route 时使用完整五元组。 */
 export function conversationKeyFor(event) {
   const routeId = routeIdForEvent(event);
+  // Keep the ledger route stable for recalls. Resume only this account/persona's
+  // history on return; binding revision and epoch fence work, not durable memory.
+  if (event?.[templatePartition]) {
+    if (!routeId) throw new TypeError('Template event requires a verified route');
+    const owner = createHash('sha256').update(event[templatePartition]).digest('hex');
+    return JSON.stringify(['bound-history-v1',routeId,owner]);
+  }
   return routeId ?? legacyConversationKey(event);
 }
 
@@ -61,6 +73,7 @@ export function presenceKeyFor(event) {
       route.conversationType,
       route.conversationId,
       route.botAccountId,
+      ...(event[templatePartition] ? [route.namespace, conversationKeyFor(event)] : []),
     ]);
   }
   return JSON.stringify([event.channel, event.scope, event.conversationId]);

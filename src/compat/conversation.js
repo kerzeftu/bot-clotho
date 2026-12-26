@@ -557,14 +557,16 @@ export async function prepareCoordinatorTurn(
   }
   let persona;
   let personaResolution = null;
+  const turn = options.templateTurn;
+  if (turn && !engine.personaRuntime) return {suppressed:true, reason:'persona_unavailable'};
   if (engine.personaRuntime) {
     let resolved;
     try {
       resolved = await engine.personaRuntime.resolve({
-        accountId: null,
+        accountId: turn?.lease.accountId ?? null,
         routeId: routeIdForEvent(event) ?? null,
         purpose: "chat",
-        pinned: options.personaPinned ?? null,
+        pinned: turn ? {personaId:turn.lease.personaId,bindingRev:turn.lease.bindingRev,packageRev:turn.packageRev} : options.personaPinned ?? null,
       });
     } catch {
       engine._logWarning?.("人格解析失败，已抑制本回合");
@@ -1082,6 +1084,7 @@ export async function prepareCoordinatorTurn(
   ) {
     try {
       inputImages = await engine.inputMedia.resolveImages({
+        config,
         resourceIds: inputMediaContext.imageResourceIds,
         access,
       });

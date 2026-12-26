@@ -1,0 +1,35 @@
+{
+  "kind": "clotho.bridge",
+  "schemaVersion": 1,
+  "id": "example.qq-onebot11",
+  "version": "1.0.0",
+  "name": "QQ · OneBot 11 正向连接示例",
+  "description": "仅用于提案结构校验。没有账号、地址、凭据或预选人格；能力仍需运行时核验。",
+  "platform": "qq",
+  "driver": {
+    "id": "onebot11",
+    "apiVersion": 1,
+    "profile": "standard-array",
+    "transport": "forward-ws",
+    "auth": "bearer"
+  },
+  "fields": [
+    {"key": "endpoint", "type": "endpoint", "label": "正向 WebSocket 地址", "required": true},
+    {"key": "token", "type": "secret", "label": "访问令牌", "required": true},
+    {"key": "timeoutMs", "type": "integer", "label": "连接超时（毫秒）", "min": 1000, "max": 60000, "required": false}
+  ],
+  "capabilities": {
+    "message.received": {"status": "supported", "scopes": ["private", "group"]},
+    "message.send": {"status": "supported", "scopes": ["private", "group"]},
+    "media.image.receive": {"status": "supported", "scopes": ["private", "group"]},
+    "media.image.send": {"status": "supported", "scopes": ["private", "group"]},
+    "reaction.send": {"status": "unsupported", "scopes": []},
+    "message.recall": {"status": "unknown", "scopes": []}
+  },
+  "media": {
+    "imageEncoding": "base64-uri",
+    "mimeTypes": ["image/png", "image/jpeg"],
+    "animation": "unknown"
+  },
+  "extensions": {"x-example.catalog-tag": "onebot11"}
+}

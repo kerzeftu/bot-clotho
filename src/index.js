@@ -89,12 +89,15 @@ import { createWebServer, listenLocal } from "./server.js";
 import { CutoverService } from "./cutover/service.js";
 import { PersonaService } from "./persona/identity-service.js";
 import { PersonaRuntime } from "./persona/runtime.js";
+import { TemplateHost } from './bridges/template-host.js';
+import { TemplateOwners } from './bridges/template-owners.js';
 import { PersonaSnapshotService } from "./persona/studio/snapshot-service.js";
 import { PersonaDraftService } from "./persona/studio/draft-service.js";
 import { PersonaPublishService } from "./persona/publish-service.js";
 import { AccountService } from "./identity/account-service.js";
 import { StickerLibrary } from "./stickers.js";
 import { ResourceRepository } from "./resources/repository.js";
+import { imageCopy } from './media/image-compression.js';
 import { createResourceAuthority } from "./resources/authority.js";
 import { InputMediaStore } from "./input-media/store.js";
 import { createInputMediaService, createInputMediaInboundHook } from "./input-media/service.js";
@@ -107,6 +110,7 @@ import {
   routeForEvent,
   routeFromConversationKey,
   routeIdForEvent,
+  templatePartition,
 } from "./core/conversation.js";
 import {
   FIRST_CONTACT_KINDS,
@@ -300,6 +304,15 @@ export function createLegacyReplyFlow({
       return false;
     }
     return true;
+  }
+
+  async function outgoingResource(unit, access, adapter, signal, allowed) {
+    const hydrated = await hydrateResource(unit, access);
+    if (!hydrated?.dataUrl || unit.kind !== 'image') return hydrated;
+    const dataUrl = await imageCopy(hydrated.dataUrl, getConfig(), 'outbound', adapter?.imageLimits);
+    if (signal?.aborted || !(await allowed()) ||
+        (verifyResource && await verifyResource(unit, access) !== true)) return null;
+    return { ...hydrated, dataUrl };
   }
 
   async function deliverReply(
@@ -550,7 +563,7 @@ export function createLegacyReplyFlow({
           ? (unit) => verifyResource(unit, planAccess)
           : null,
         hydrateResource: hydrateResource
-          ? (unit) => hydrateResource(unit, planAccess)
+          ? (unit, index) => outgoingResource(unit, planAccess, adapter, signal, () => verifyAllowedForUnit(index, unit))
           : null,
       });
     }
@@ -726,7 +739,7 @@ export function createLegacyReplyFlow({
         ? (unit) => verifyResource(unit, access ?? null)
         : null,
       hydrateResource: hydrateResource
-        ? (unit) => hydrateResource(unit, access ?? null)
+        ? (unit, index) => outgoingResource(unit, access ?? null, adapter, signal, () => verifyAllowed(index, unit))
         : null,
       journal,
       routeId,
@@ -775,7 +788,7 @@ export function createLegacyReplyFlow({
     if (fact?.route && (isSelfFact(fact) || isBotSender(latest, fact, fact.senderId))) {
       return { status: "suppressed" };
     }
-    const stopTyping = typing.start(event);
+    const stopTyping = event?.[templatePartition] ? () => {} : typing.start(event);
     try {
       const restrictedSupport = restrictedLocalSupportDanger(event, latest);
       if (latest.policy?.paused) {
@@ -1906,6 +1919,8 @@ async function main() {
   let bridges;
   let onebotModule;
   let onebot;
+  let templateHost;
+  const templateBoot = getConfig().bridges.templates?.active === true;
   let botRoute;
 
   function listModuleAdapters() {
@@ -2338,6 +2353,9 @@ async function main() {
     activity: stage3Activity,
     isRouteBlocked: (routeId) => hub.isRouteBlocked(routeId) === true,
     isPlatformReady: (route) => {
+      if (templateBoot && ['onebot','qq'].includes(route?.platform)) {
+        return templateHost?.canServe(route) === true;
+      }
       if (route?.platform === "onebot") return bridges.canServe(route);
       return true;
     },
@@ -2636,6 +2654,7 @@ async function main() {
   });
   await followUp.init();
   chatExit.onNeedsTime = (context) => {
+    if (templateBoot) return;
     followUp.notifyNeedsTime(context).catch((error) => {
       safeLog(logger, "warn", "follow-up time resolution failed", error);
     });
@@ -2657,6 +2676,7 @@ async function main() {
       chat: budgetedChat,
       reviewChat: budgetedChat,
       like: async (userId, times) => {
+        if (templateBoot) throw new Error('CAPABILITY_UNAVAILABLE');
         const decision = await actionGuard("send_like", { user_id: userId });
         if (!decision.allowed) {
           const error = new Error("点赞被运行治理拒绝");
@@ -2666,6 +2686,7 @@ async function main() {
         return onebot.like(userId, times);
       },
       publishQzone: async (text, options) => {
+        if (templateBoot) throw new Error('CAPABILITY_UNAVAILABLE');
         const current = getConfig();
         if (
           current.policy?.paused ||
@@ -2700,6 +2721,7 @@ async function main() {
       inputMedia,
       generation,
       fetchHistory: async (event, options) => {
+        if (templateBoot) throw new Error('CAPABILITY_UNAVAILABLE');
         if (!gate.isBusinessReadEnabled()) {
           const error = new Error("恢复治理未完成，禁止读取远端历史");
           error.code = "BUSINESS_READ_DISABLED";
@@ -2861,16 +2883,19 @@ async function main() {
 
   const coordinator = createConversationCoordinator({
     getConfig,
-    prepare: (request, ctx) =>
-      prepareCoordinatorTurn(runtimeEngine, {
+    prepare: (request, ctx) => {
+      const turn = request.adapter?.templateTurn;
+      if (turn && !request.adapter.current()) return {suppressed:true, reason:'EPOCH_STALE'};
+      return prepareCoordinatorTurn(runtimeEngine, {
         event: request.event,
         config: ctx.config,
         signal: ctx.signal,
         turnId: ctx.turnId,
         attemptId: ctx.attemptId,
         scope: request.scope ?? null,
-        options: request.options ?? {},
-      }),
+        options: turn ? { ...request.options, templateTurn:turn } : request.options ?? {},
+      });
+    },
     engine: runtimeEngine,
     deliver: async ({
       plan,
@@ -3492,14 +3517,14 @@ async function main() {
         }
         // 明确 @ 本 bot 的群消息可有一次本地表情回应；不阻塞正常聊天，
         // 真实调用仍走 delivery plan/attempt 与能力声明。
-        void interactions.handleMessage({ adapter, event }).catch((error) => {
+        if (!templateBoot) void interactions.handleMessage({ adapter, event }).catch((error) => {
           safeLog(logger, "warn", "local reaction interaction failed", error);
         });
         // 群参与只观察已由 ingress/observeInbound 登记来源的合法消息；
         // 必须在普通互动资格提前 return 之前，否则未 @ 的合法采集永远
         // 到不了本地统计。观察本身不发送、不调用模型、不阻塞消息。
         try {
-          await groupParticipation?.observe(event, {
+          if (!templateBoot) await groupParticipation?.observe(event, {
             sourceKey: observed.value.key,
             sourceEventId: ledgerEventId,
           });
@@ -3523,7 +3548,13 @@ async function main() {
             const persona = await resolveScenarioPersona({
               routeId: passiveRouteId,
               purpose: "chat",
+              pinned: adapter.templateTurn ? {
+                personaId: adapter.templateTurn.lease.personaId,
+                bindingRev: adapter.templateTurn.lease.bindingRev,
+                packageRev: adapter.templateTurn.packageRev,
+              } : null,
             });
+            if (adapter.templateTurn && !adapter.current()) return;
             const personaId = typeof persona?.personaId === "string" ? persona.personaId : null;
             if (!personaId) return;
             await backgroundAttention.observe({
@@ -3911,7 +3942,21 @@ async function main() {
     }
   }
 
+  // Changing the owner plane needs a clean boot: saved config alone cannot
+  // prove that legacy sockets and pending transports have drained.
+  let templateReady = false;
+  templateHost = new TemplateHost({
+    owners: new TemplateOwners({accountService:personaAccountService, personaRuntime, snapshotService:personaSnapshotService}),
+    getConfig, guardSend:sendGuard,
+    ready:() => templateReady && gate.isBusinessReadEnabled(),
+    admit:handleLegacyFallbackEvent,
+    fence:lease => batcher.cancelAccount(lease.nativeId,{namespace:lease.namespace}),
+  });
+
   async function reconnect() {
+    if (templateBoot || getConfig().bridges.templates?.active) {
+      return {status:'partial',errors:['模板连接请逐条核验启动；控制面变更需重启']};
+    }
     typing.stopAll();
     if (bridgeControlPlane === "modules") {
       const errors = [];
@@ -4009,7 +4054,8 @@ async function main() {
 
   async function onConfigChanged(next, { policyOnly = false } = {}) {
     controller.setConfig(next);
-    if (!policyOnly) {
+    await templateHost.reconcile();
+    if (!policyOnly && !templateBoot && !next.bridges.templates?.active) {
       await qzoneScenario.reconcile();
       await bridges.reconcile();
       refreshBotRoute();
@@ -4051,6 +4097,12 @@ async function main() {
       personaDraftService,
       reconnect,
       configChanged: onConfigChanged,
+      templateHost,
+      templateBoot,
+      templatePersonas: () => gate.isBusinessReadEnabled() ? storage.main.prepare(`
+        SELECT p.id, p.display_name AS name, p.active_package_rev AS revision
+        FROM personas p JOIN persona_packages b ON b.persona_id=p.id AND b.rev=p.active_package_rev
+        WHERE p.state='active' ORDER BY p.display_name,p.id`).all() : [],
       governance: { hub, identity, lists, binding, friendRequests, sources, gate },
       debugSessions,
       rhythm,
@@ -4087,7 +4139,9 @@ async function main() {
     console.log("控制台仅监听 127.0.0.1。上面的随机令牌只保存在当前浏览器会话。");
   }
 
-  if (bridgeControlPlane === "modules") {
+  if (templateBoot) {
+    templateReady = true;
+  } else if (bridgeControlPlane === "modules") {
     // modules 只启动状态里显式 enabled/desiredEnabled 的模块/实例；
     // 不自动导入或启用旧 config.onebot，不建立第二条连接。
     try {
@@ -4112,8 +4166,12 @@ async function main() {
     ]);
   }
   refreshBotRoute();
-  await followUp.start();
-  await scenarioScheduler.start();
+  // Legacy producers capture the primary adapter, not a verified instance lease.
+  // Never run them against a template plane, even with persisted pending work.
+  if (!templateBoot) {
+    await followUp.start();
+    await scenarioScheduler.start();
+  }
   await backgroundRunner.start();
 
   let closing = false;
@@ -4121,7 +4179,9 @@ async function main() {
     if (closing) return;
     closing = true;
     console.log(`收到 ${signal}，正在停止…`);
+    templateReady = false;
     gate.setReady(false);
+    await templateHost.shutdown();
     batcher.stop();
     typing.stopAll();
     await backgroundObserver.flush().catch(() => {});
