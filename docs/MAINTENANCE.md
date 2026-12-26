@@ -718,6 +718,13 @@ DeepSeek 思考模式默认开启，默认 effort 为 `high`；思考模式下 `
 
 ## 10. 表情库
 
+### 图片自动压缩
+
+- 「配置 → 互动与安全」或 Ctrl+K 搜索“图片压缩目标大小”。`media.imageCompression.enabled` 是总开关，旧文件无此键时关闭，新安装按 sharp 是否可用决定。`targetKiB` 为整数 32–8192，默认 512。`applyTo` 下四个布尔值：`stickerUpload`、`stickerCollect`、`outbound` 默认开，`modelInput` 默认关（看图、OCR、收藏审核）。均非秘密，保存后下一次处理生效，不会额外调用模型。
+- 原始接收限制优先；有效上限取目标、8 MiB 本地上限、适配器声明的 `imageLimits.maxBytes` 与 `base64Budget` 折算值的最小值。未声明不代表平台保证接收。入库只存成品及原始和成品指纹；预览可查新素材处理结果。外发和模型只临时生成副本，不能更改生成原件。模型副本失败可退回纯文本，不直传原图。
+- 本机 sharp 0.35.6（可选原生依赖，按目标机器执行 `npm ci --include=optional`，不要跨系统复制 node_modules）。Linux 当前环境已验证；macOS、Windows 与其他架构须实际确认原生包可加载。显式开启而无法加载时报 `image_encoder_unavailable`，不会联网转码。更换依赖需在获准的维护窗口重启。
+- 压缩路径限 2 个并发、2400 万总像素、边长 16384、100 帧、6 次编码尝试，8 秒处理预算。静图按需等比缩小，透明图保留透明通道。动图只允许符合限制的原文件，过大报 `image_animation_limit`；当前不能验证 APNG 全帧，拒绝处理。目标不可达时提高目标或先手动缩小。未实测真实平台格式支持、模型识别质量或生产负载。
+
 ### 自动收藏
 
 - 只处理 OneBot 图片表情：`image` 且 `sub_type=1` 或摘要包含“动画表情”等。

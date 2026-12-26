@@ -1,3 +1,5 @@
+import { imageCopy } from '../media/image-compression.js';
+
 /**
  * 输入媒体的按需解析与文字确认/纠正。
  *
@@ -643,11 +645,12 @@ export class InputMediaService {
           signal,
         });
       } else {
-        const hydrated = await this.#resources.hydrate({ id: resourceId, access });
-        if (!hydrated.ok) throw Object.assign(new Error("download_failed"), { code: "INVALID_INPUT" });
+        const dataUrl = await this.#modelImage(resourceId, access, config).catch(() => {
+          throw Object.assign(new Error('image_unavailable'), { code: 'INVALID_INPUT' });
+        });
         providerResult = await this.#provider.extractImage({
           provider: providerConfig,
-          dataUrl: hydrated.dataUrl,
+          dataUrl,
           signal,
         });
       }
@@ -757,14 +760,23 @@ export class InputMediaService {
     }
   }
 
+  async #modelImage(id, access, config) {
+    const hydrated = await this.#resources.hydrate({ id, access });
+    if (!hydrated.ok || !hydrated.dataUrl) throw new Error('download_failed');
+    if (!config?.media?.imageCompression?.enabled || !config.media.imageCompression.applyTo.modelInput) return hydrated.dataUrl;
+    const dataUrl = await imageCopy(hydrated.dataUrl, config, 'modelInput');
+    const verified = await this.#resources.verifyResource({ id, access });
+    if (!verified?.ok) throw new Error('stale_access');
+    return dataUrl;
+  }
+
   /** 只在真正调用模型前临时 hydrate；不写库、不写日志。 */
-  async resolveImages({ resourceIds = [], access } = {}) {
+  async resolveImages({ resourceIds = [], access, config } = {}) {
     if (!access || !Array.isArray(resourceIds)) return [];
     const urls = [];
     for (const id of resourceIds.slice(0, 2)) {
       try {
-        const hydrated = await this.#resources.hydrate({ id, access });
-        if (hydrated.ok && hydrated.dataUrl) urls.push(hydrated.dataUrl);
+        urls.push(await this.#modelImage(id, access, config));
       } catch {
         // 单张失败不阻断文本回复。
       }

@@ -91,6 +91,25 @@ function parseJsonObject(text) {
   }
 }
 
+import { processImage, ImagePolicyError } from './media/image-compression.js';
+
+async function prepareSticker(bytes, config, purpose) {
+  try {
+    const output = await processImage(bytes, config, purpose);
+    const image = detectImage(output.bytes);
+    if (!image) return { reason: 'unsupported_type' };
+    const { status, limit, inputBytes, outputBytes } = output;
+    return { image, bytes: output.bytes, fields: {
+      sha256: output.sha256 ?? createHash('sha256').update(bytes).digest('hex'),
+      originalSha256: output.originalSha256,
+      compression: { status, limit, inputBytes: inputBytes ?? bytes.length, outputBytes: outputBytes ?? bytes.length, mime: image.mime },
+    } };
+  } catch (error) {
+    if (error instanceof ImagePolicyError) return { reason: error.code };
+    throw error;
+  }
+}
+
 function detectImage(bytes) {
   if (!Buffer.isBuffer(bytes) || bytes.length < 12) return null;
   if (
@@ -596,6 +615,7 @@ export class StickerLibrary {
         useCount: item.useCount,
         legacySelections: item.legacySelections ?? 0,
         size: item.size,
+        compression: item.compression,
         contentType: mimeForFile(item.file),
       }))
       .sort((a, b) => Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? ""));
@@ -791,11 +811,13 @@ export class StickerLibrary {
       if (bytes.length > settings.maxFileSizeBytes) {
         return { ok: false, reason: "too_large" };
       }
-      const image = detectImage(bytes);
-      if (!image) return { ok: false, reason: "unsupported_type" };
-
-      const sha256 = createHash("sha256").update(bytes).digest("hex");
-      if (this.index.items.some((item) => item.visibility === "public" && item.sha256 === sha256)) {
+      if (!detectImage(bytes)) return { ok: false, reason: "unsupported_type" };
+      const prepared = await prepareSticker(bytes, config, 'stickerUpload');
+      if (prepared.reason) return { ok: false, reason: prepared.reason };
+      const { image, fields } = prepared;
+      bytes = prepared.bytes;
+      if (this.index.items.some(item => item.visibility === 'public' &&
+          (item.sha256 === fields.sha256 || (item.originalSha256 ?? item.sha256) === (fields.originalSha256 ?? fields.sha256)))) {
         return { ok: false, reason: "duplicate" };
       }
 
@@ -807,7 +829,7 @@ export class StickerLibrary {
       const entry = {
         id,
         file: `${id}.${image.ext}`,
-        sha256,
+        ...fields,
         sourceKey: null,
         visibility: "public",
         summary: normalizeSummary(summary, fallbackSummary),
@@ -957,9 +979,17 @@ export class StickerLibrary {
       return { saved: false, reason: "duplicate" };
     }
 
+    const prepared = await prepareSticker(bytes, config, 'stickerCollect');
+    if (prepared.reason) return { saved: false, reason: prepared.reason };
+    const model = await prepareSticker(bytes, config, 'modelInput');
+    if (model.reason) return { saved: false, reason: model.reason };
+    if (scope) {
+      const allowed = await this.#allowStickerCommit(scope);
+      if (!allowed.ok) return { saved: false, reason: allowed.reason };
+    }
     let review;
     try {
-      review = await this.#classify(bytes, image.mime, config, settings, scope, persona);
+      review = await this.#classify(model.bytes, model.image.mime, config, settings, scope, persona);
     } catch (error) {
       this.logger?.warn?.(`[stickers] 审核失败：${String(error?.message ?? error).slice(0, 160)}`);
       return { saved: false, reason: "classifier_failed" };
@@ -979,7 +1009,8 @@ export class StickerLibrary {
     }
 
     const id = `st_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-    const fileName = `${id}.${image.ext}`;
+    bytes = prepared.bytes;
+    const fileName = `${id}.${prepared.image.ext}`;
     const routeId =
       typeof provenance?.access?.routeId === "string" && provenance.access.routeId
         ? provenance.access.routeId
@@ -1001,7 +1032,7 @@ export class StickerLibrary {
     const entry = {
       id,
       file: fileName,
-      sha256,
+      ...prepared.fields,
       sourceKey,
       collectionScope,
       visibility: routeId ? "route" : "unknown",
@@ -1040,7 +1071,7 @@ export class StickerLibrary {
 
   #isKnown(sourceKey, sha256, collectionScope) {
     const matches = (item) => item.collectionScope === collectionScope &&
-      ((sourceKey && item.sourceKey === sourceKey) || (sha256 && item.sha256 === sha256));
+      ((sourceKey && item.sourceKey === sourceKey) || (sha256 && (item.originalSha256 === sha256 || item.sha256 === sha256)));
     return this.index.items.some(matches) || this.rejected.items.some(matches);
   }
 
