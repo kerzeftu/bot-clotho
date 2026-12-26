@@ -8,7 +8,7 @@
 
 | 阶段 | 主要落地 | 版本 | 验证摘要 | 仍保留的边界 |
 | --- | --- | --- | --- | --- |
-| 01-Context | `src/core/context.js` 冻结 ContextSnapshot、`src/compat/context.js` | `5482a6c` | 新测试 21/21；相关核心测试 44+72 通过 | 纯契约；账户/人格式快照需消费方传入 |
+| 01-Context | `src/core/context.js` 冻结 ContextSnapshot | `5482a6c` | 核心 ContextSnapshot 测试覆盖组装、冻结、版本与 legacy-global 标记 | 纯契约；账户/人格快照需消费方传入；未接线的旧 compat 门面已在 #15 第一批退役 |
 | 02-BridgeIngress | `IngressService.acceptStandard`、`IngressRouteDispatcher`、OneBot/QQ 兼容模块 | `7808e40` | 新 13/13、相关 40/40；旧测试 52/54（2 个既有失败） | `reportStandardEvent` 直接路径尚无对应 rich handler；统一由后续 Coordinator 承接 |
 | 03-MemoryContext | MemoryService、ContextBuilder/ReadAdapter、019 画像迁移 | `a7eac46` | 新 9/9、目标 76/78（2 个既有 stage4-context 失败）、迁移 63/63 | `/api/memories` 新群/私聊 admin_audit 受众、旧 `store_memories` 迁移待后续切流 |
 | 04-Conversation | 单 lane ConversationCoordinator、`Engine.generate` 纯生成入口 | `41d553a` | 新 14/14、必需集 56/56 | `Engine.handle` 兼容旧路径、`LocalChatService` 与旧 `createReplyFlow.processEvent` 为兼容保留 |
