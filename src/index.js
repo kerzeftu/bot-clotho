@@ -53,6 +53,7 @@ import {
   pickPrimaryAdapter,
   selectMatchingAdapter,
 } from "./runtime/bridge-selection.js";
+import { createOneBotModuleFacade as createOneBotModuleFacadeRuntime } from "./runtime/onebot-module-facade.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -1993,92 +1994,11 @@ async function main() {
   }
 
   function createOneBotModuleFacade() {
-    const target = {
-      channel: "onebot",
-      get adapter() {
-        return pickPrimaryModuleAdapter();
-      },
-      get observedAccountId() {
-        return pickPrimaryModuleAdapter()?.observedAccountId ?? null;
-      },
-      get selfId() {
-        return pickPrimaryModuleAdapter()?.selfId ?? null;
-      },
-      status() {
-        const adapter = pickPrimaryModuleAdapter();
-        if (!adapter) {
-          return {
-            channel: "onebot",
-            enabled: false,
-            running: false,
-            state: "stopped",
-            ready: false,
-            selfId: null,
-            observedAccountId: null,
-            accountKey: null,
-            reason: "no-active-module-instance",
-          };
-        }
-        const status = adapter.status?.();
-        return status && typeof status === "object"
-          ? status
-          : { channel: "onebot", ready: false, state: "unknown" };
-      },
-      target() {
-        const adapter = pickPrimaryModuleAdapter();
-        return adapter?.target?.() ?? null;
-      },
-      canServe(route) {
-        if (route?.platform !== "onebot") return false;
-        const readyEntries = listModuleAdapters().filter((entry) =>
-          moduleAdapterReady(entry.adapter),
-        );
-        if (readyEntries.length === 0) return false;
-        const botAccountId =
-          route.botAccountId !== undefined && route.botAccountId !== null
-            ? String(route.botAccountId).trim()
-            : "";
-        const namespace =
-          route.namespace !== undefined && route.namespace !== null
-            ? String(route.namespace).trim()
-            : "";
-        if (!botAccountId) return readyEntries.length === 1;
-        return readyEntries.some(
-          (entry) =>
-            String(entry.adapter.observedAccountId ?? "") === botAccountId &&
-            (!namespace ||
-              String(
-                entry.adapter.target?.().namespace ??
-                  entry.namespace ??
-                  "default",
-              ) === namespace),
-        );
-      },
-      interactionCapabilities(event) {
-        const adapter =
-          selectMatchingModuleAdapter(event) ?? pickPrimaryModuleAdapter();
-        if (!adapter || typeof adapter.interactionCapabilities !== "function") {
-          return {};
-        }
-        return adapter.interactionCapabilities(event) ?? {};
-      },
-    };
-    return new Proxy(target, {
-      get(obj, prop, receiver) {
-        if (typeof prop !== "string") return Reflect.get(obj, prop, receiver);
-        if (prop in obj) return Reflect.get(obj, prop, receiver);
-        const primary = pickPrimaryModuleAdapter();
-        if (primary) {
-          const value = primary[prop];
-          if (typeof value !== "function") return value;
-        }
-        return (...args) => {
-          const adapter = requireModuleAdapter(args[0], prop);
-          const value = adapter[prop];
-          if (typeof value !== "function") return value;
-          return value.apply(adapter, args);
-        };
-      },
+    return createOneBotModuleFacadeRuntime({
+      listAdapters: listModuleAdapters,
+      pickPrimaryAdapter: pickPrimaryModuleAdapter,
+      selectMatchingAdapter: selectMatchingModuleAdapter,
+      requireAdapter: requireModuleAdapter,
     });
   }
 
