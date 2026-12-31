@@ -55,6 +55,7 @@ import {
 } from "./runtime/bridge-selection.js";
 import { createOneBotModuleFacade as createOneBotModuleFacadeRuntime } from "./runtime/onebot-module-facade.js";
 import { createBridgesModuleFacade as createBridgesModuleFacadeRuntime } from "./runtime/bridges-module-facade.js";
+import { createDisabledQqModuleFacade as createDisabledQqModuleFacadeRuntime } from "./runtime/disabled-qq-module-facade.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -2024,25 +2025,7 @@ async function main() {
   }
 
   function createDisabledQqModuleFacade() {
-    return {
-      get adapter() {
-        return null;
-      },
-      async start() {},
-      async stop() {},
-      async status() {
-        return {
-          channel: "qq",
-          enabled: false,
-          running: false,
-          ready: false,
-          state: "disabled",
-          reason:
-            "controlPlane=modules：qq-official 未由 BridgeModuleManager 接管",
-        };
-      },
-      setFriendRequestHandler() {},
-    };
+    return createDisabledQqModuleFacadeRuntime();
   }
 
   if (bridgeControlPlane === "modules") {
