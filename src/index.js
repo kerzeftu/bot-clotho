@@ -46,6 +46,7 @@ import { createRouteTakeoverService } from "./gateway/takeover.js";
 import { Engine } from "./engine.js";
 import { createShutdownHandler } from "./runtime/shutdown.js";
 import { createGatewayStateRegistry } from "./gateway/state-registry.js";
+import { createEventState } from "./runtime/event-state.js";
 import { createConversationReplyState } from "./runtime/conversation-reply-state.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
@@ -3117,15 +3118,8 @@ async function main() {
       bindingRouter.sendControl(adapter, event, text),
     logger,
   });
-  const receivedEvents = new Map();
-  const inflightEvents = new Map();
-
-  function rememberEvent(key, outcome) {
-    receivedEvents.set(key, outcome);
-    while (receivedEvents.size > 1000) {
-      receivedEvents.delete(receivedEvents.keys().next().value);
-    }
-  }
+  const eventState = createEventState();
+  const rememberEvent = eventState.remember;
 
   async function markProcessed(eventId, state) {
     if (!eventId) return;
@@ -3596,8 +3590,9 @@ async function main() {
     const key = event.id
       ? `${event.channel}:${event.id}`
       : `${event.channel}:${Date.now()}:${Math.random()}`;
-    if (receivedEvents.has(key)) return receivedEvents.get(key);
-    if (inflightEvents.has(key)) return inflightEvents.get(key);
+    const cached = eventState.cached(key);
+    if (cached !== undefined) return cached;
+    if (eventState.hasInflight(key)) return eventState.inflightFor(key);
     const operation = (async () => {
       try {
         await activity.noteUser(event);
@@ -3621,11 +3616,11 @@ async function main() {
       );
       return outcome;
     })();
-    inflightEvents.set(key, operation);
+    eventState.begin(key, operation);
     try {
       return await operation;
     } finally {
-      inflightEvents.delete(key);
+      eventState.finish(key);
     }
   }
 
@@ -4147,7 +4142,7 @@ async function main() {
     qqModule,
     onebotModule,
     qzone,
-    inflightEvents,
+    eventState,
     groupParticipation,
     firstContact,
     goodnight,

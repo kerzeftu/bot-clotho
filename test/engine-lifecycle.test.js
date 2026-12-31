@@ -6,6 +6,7 @@ import { createSentMessageRegistry } from "../src/gateway/self-message.js";
 import { CorrectionCoordinator } from "../src/gateway/correction.js";
 import { createConversationReplyState } from "../src/runtime/conversation-reply-state.js";
 import { createGatewayStateRegistry } from "../src/gateway/state-registry.js";
+import { createEventState } from "../src/runtime/event-state.js";
 
 test("Engine close is idempotent and rejects new work", async () => {
   const engine = new Engine({
@@ -57,6 +58,22 @@ test("gateway state registry closes registered resources once and reports failur
   assert.deepEqual(events, ["first", "second"]);
   assert.deepEqual(await registry.close(), { closed: true, alreadyClosed: true });
   assert.throws(() => registry.register("late", { close() {} }), /registry is closed/);
+});
+
+test("event state deduplicates, bounds cache, and closes in-flight registry", () => {
+  const state = createEventState({ maxReceived: 2 });
+  state.remember("a", { status: "done" });
+  state.remember("b", { status: "done" });
+  state.remember("c", { status: "done" });
+  assert.equal(state.cached("a"), undefined);
+  assert.deepEqual(state.cached("c"), { status: "done" });
+  const pending = Promise.resolve("ok");
+  state.begin("work", pending);
+  assert.deepEqual(state.inflightValues(), [pending]);
+  state.finish("work");
+  assert.deepEqual(state.inflightValues(), []);
+  assert.deepEqual(state.close(), { closed: true });
+  assert.deepEqual(state.close(), { closed: true, alreadyClosed: true });
 });
 
 test("sent message registry close clears bounded process state", () => {

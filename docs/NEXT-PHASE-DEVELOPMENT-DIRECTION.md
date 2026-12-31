@@ -1,6 +1,6 @@
 # bot-clotho 下一阶段开发方向：Bug 修复与 Core 抽取
 
-状态：已创建 7 个互不依赖、可并行推进的 GitHub Issues（#17–#23）；本轮已落地 A1、A2、A4、A6，完成 A3 运行时关闭协调器抽取与 A5 Engine/Delivery/Correction/Self-message/Typing/Interaction 生命周期收窄；已将普通会话回复的短期状态抽取到 `src/runtime/conversation-reply-state.js` 并纳入 shutdown；最新受控全量测试为 1214 tests、1207 pass、0 fail、7 skipped，`npm run check` 通过；已新增 `src/gateway/state-registry.js`，统一登记 delivery、typing、conversation reply、self-message、interactions、corrections 的关闭生命周期；更深的业务组合拆分仍需后续独立重构。
+状态：已创建 7 个互不依赖、可并行推进的 GitHub Issues（#17–#23）；本轮已落地 A1、A2、A4、A6，完成 A3 运行时关闭协调器抽取与 A5 Engine/Delivery/Correction/Self-message/Typing/Interaction 生命周期收窄；已将普通会话回复的短期状态抽取到 `src/runtime/conversation-reply-state.js` 并纳入 shutdown；最新受控全量测试为 1216 tests、1209 pass、0 fail、7 skipped，`npm run check` 通过；已新增 `src/gateway/state-registry.js`，统一登记 delivery、typing、conversation reply、self-message、interactions、corrections 的关闭生命周期；更深的业务组合拆分仍需后续独立重构。
 
 ## 1. 目标与非目标
 

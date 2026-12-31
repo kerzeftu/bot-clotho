@@ -24,6 +24,7 @@ export function createShutdownHandler({
   onebotModule,
   qzone,
   inflightEvents,
+  eventState,
   groupParticipation,
   firstContact,
   goodnight,
@@ -86,7 +87,8 @@ export function createShutdownHandler({
       bridgeControlPlane === "modules" ? Promise.resolve() : onebotModule.stop(),
       qzone.stop(),
     ]);
-    await Promise.allSettled([...inflightEvents.values()]);
+    await Promise.allSettled(eventState ? eventState.inflightValues() : [...inflightEvents.values()]);
+    eventState?.close?.();
     await groupParticipation?.close();
     firstContact.close();
     await goodnight?.close();
