@@ -56,6 +56,7 @@ import {
 import { createOneBotModuleFacade as createOneBotModuleFacadeRuntime } from "./runtime/onebot-module-facade.js";
 import { createBridgesModuleFacade as createBridgesModuleFacadeRuntime } from "./runtime/bridges-module-facade.js";
 import { createDisabledQqModuleFacade as createDisabledQqModuleFacadeRuntime } from "./runtime/disabled-qq-module-facade.js";
+import { createLateStage3 as createLateStage3Runtime } from "./runtime/late-stage3.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -1026,38 +1027,7 @@ export { createLegacyReplyFlow as createReplyFlow };
 
 // 部分消费者在 ActionService/OneBot 就绪前就要构造。给它们一个晚绑定的
 // stage3 视图：方法总是委托给最终实例，避免为了顺序把恢复门拆散。
-function createLateStage3(state, logger = console) {
-  const requireInstance = () => {
-    if (state.instance) return state.instance;
-    const error = new Error("阶段3统一工作尚未装配");
-    error.code = "STAGE3_BLOCKED";
-    throw error;
-  };
-  return {
-    captureWork: (options) => requireInstance().captureWork(options),
-    currentWork: () => state.instance?.currentWork() ?? null,
-    runWork: (options, work) => requireInstance().runWork(options, work),
-    canLearn: (origin) => requireInstance().canLearn(origin),
-    cancelForDebug: (options) =>
-      state.instance?.cancelForDebug(options) ??
-      Promise.resolve({ cancelled: 0, aborting: 0, sessionId: null, routeIds: [] }),
-    close: () =>
-      state.instance?.close() ??
-      Promise.resolve({ closed: true, cancelled: 0, aborted: 0 }),
-    get relationships() {
-      return state.instance?.relationships ?? null;
-    },
-    get rhythm() {
-      return state.instance?.rhythm ?? null;
-    },
-    get activity() {
-      return state.instance?.activity ?? null;
-    },
-    get ready() {
-      return Boolean(state.instance);
-    },
-  };
-}
+const createLateStage3 = createLateStage3Runtime;
 
 // 12-Cutover：迁移预览复用 MemoryStore 的只读旧记忆迁移统计；接口缺失时
 // 返回 null，让 CutoverService 保持 MIGRATION_PREVIEW_UNAVAILABLE，不伪造结果。
