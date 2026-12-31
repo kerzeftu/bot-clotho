@@ -57,7 +57,8 @@ import { createOneBotModuleFacade as createOneBotModuleFacadeRuntime } from "./r
 import { createBridgesModuleFacade as createBridgesModuleFacadeRuntime } from "./runtime/bridges-module-facade.js";
 import { createDisabledQqModuleFacade as createDisabledQqModuleFacadeRuntime } from "./runtime/disabled-qq-module-facade.js";
 import { createLateStage3 as createLateStage3Runtime } from "./runtime/late-stage3.js";
-import { createConfigController as createConfigControllerRuntime, createMigrationPreviewProvider as createMigrationPreviewProviderRuntime } from "./runtime/assembly-helpers.js";
+import { createConfigController as createConfigControllerRuntime, createMigrationPreviewProvider as createMigrationPreviewProviderRuntime, resolveStateRoot as resolveStateRootRuntime } from "./runtime/assembly-helpers.js";
+import { createQzoneToolPublisher as createQzoneToolPublisherRuntime } from "./runtime/tool-publishers.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -187,21 +188,7 @@ export function createConfigController(initialConfig) {
 }
 
 export function createQzoneToolPublisher(qzone) {
-  if (!qzone || typeof qzone.publish !== "function") {
-    throw new TypeError("qzone.publish is required");
-  }
-  return async function publishQzoneForTool(text, options) {
-    const result = await qzone.publish(text, options);
-    if (result?.status === "sent") return result;
-    const error = new Error(
-      result?.message ?? `QQ 空间未确认发布（${result?.status ?? "unknown"}）`,
-    );
-    error.code = result?.reason ?? result?.status ?? "QZONE_NOT_SENT";
-    error.dispatched =
-      result?.status === "unknown" || result?.status === "sending";
-    error.result = result;
-    throw error;
-  };
+  return createQzoneToolPublisherRuntime(qzone);
 }
 
 function safeLog(logger, level, message, error) {
@@ -1031,15 +1018,7 @@ export function createMigrationPreviewProvider(memoryService) {
 
 async function main() {
   const logger = console;
-  const clothoStateRoot = process.env.CLOTHO_STATE_ROOT;
-  if (clothoStateRoot !== undefined && clothoStateRoot.trim() === "") {
-    throw new Error(
-      "CLOTHO_STATE_ROOT 已定义但为空，拒绝启动；请提供有效路径或删除该变量",
-    );
-  }
-  const legacyStateRoot = process.env.ALICE_STATE_ROOT;
-  const stateRootValue = clothoStateRoot !== undefined ? clothoStateRoot : legacyStateRoot;
-  const stateRoot = stateRootValue ? path.resolve(stateRootValue) : ROOT;
+  const stateRoot = resolveStateRootRuntime({ env: process.env, root: path });
   const gate = await loadRuntimeGate(stateRoot);
   const controller = createConfigController(await loadConfig(stateRoot));
   const baseGetConfig = controller.getConfig;
