@@ -57,6 +57,7 @@ import { createOneBotModuleFacade as createOneBotModuleFacadeRuntime } from "./r
 import { createBridgesModuleFacade as createBridgesModuleFacadeRuntime } from "./runtime/bridges-module-facade.js";
 import { createDisabledQqModuleFacade as createDisabledQqModuleFacadeRuntime } from "./runtime/disabled-qq-module-facade.js";
 import { createLateStage3 as createLateStage3Runtime } from "./runtime/late-stage3.js";
+import { createConfigController as createConfigControllerRuntime, createMigrationPreviewProvider as createMigrationPreviewProviderRuntime } from "./runtime/assembly-helpers.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -182,14 +183,7 @@ import { fetchNanjingWeather } from "./weather.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export function createConfigController(initialConfig) {
-  let currentConfig = initialConfig;
-  return {
-    getConfig: () => currentConfig,
-    setConfig(nextConfig) {
-      currentConfig = nextConfig;
-      return currentConfig;
-    },
-  };
+  return createConfigControllerRuntime(initialConfig);
 }
 
 export function createQzoneToolPublisher(qzone) {
@@ -1032,9 +1026,7 @@ const createLateStage3 = createLateStage3Runtime;
 // 12-Cutover：迁移预览复用 MemoryStore 的只读旧记忆迁移统计；接口缺失时
 // 返回 null，让 CutoverService 保持 MIGRATION_PREVIEW_UNAVAILABLE，不伪造结果。
 export function createMigrationPreviewProvider(memoryService) {
-  const store = memoryService?.store;
-  if (typeof store?.previewLegacyMigration !== "function") return null;
-  return (input = {}) => store.previewLegacyMigration(input);
+  return createMigrationPreviewProviderRuntime(memoryService);
 }
 
 async function main() {
