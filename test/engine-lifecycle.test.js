@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Engine } from "../src/engine.js";
 import { ConversationDeliveryQueue } from "../src/gateway/delivery.js";
+import { createSentMessageRegistry } from "../src/gateway/self-message.js";
 
 test("Engine close is idempotent and rejects new work", async () => {
   const engine = new Engine({
@@ -20,6 +21,16 @@ test("Engine close is idempotent and rejects new work", async () => {
     text: "hi",
   }), { ok: false, handled: false, reason: "engine_closed" });
   assert.equal((await engine.generate({})).failure.code, "engine_closed");
+});
+
+test("sent message registry close clears bounded process state", () => {
+  const registry = createSentMessageRegistry();
+  const token = registry.begin("route");
+  registry.remember("route", "message");
+  assert.equal(registry.has("route", "message"), true);
+  registry.end("route", token);
+  assert.deepEqual(registry.close(), { closed: true });
+  assert.equal(registry.has("route", "message"), false);
 });
 
 test("ConversationDeliveryQueue close cancels pending work and rejects new work", async () => {

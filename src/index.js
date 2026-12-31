@@ -4181,6 +4181,7 @@ async function main() {
     gate,
     templateHost,
     delivery,
+    sentRegistry,
     batcher,
     typing,
     backgroundObserver,

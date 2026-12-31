@@ -103,6 +103,11 @@ export function createSentMessageRegistry({
       if (typeof routeId !== "string" || !routeId) return false;
       return (inFlight.get(routeId)?.size ?? 0) > 0;
     },
+    close() {
+      bound.clear();
+      inFlight.clear();
+      return { closed: true };
+    },
   };
 }
 
