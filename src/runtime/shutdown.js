@@ -3,6 +3,7 @@ export function createShutdownHandler({
   setTemplateReady,
   gate,
   templateHost,
+  delivery,
   batcher,
   typing,
   backgroundObserver,
@@ -42,6 +43,7 @@ export function createShutdownHandler({
     setTemplateReady(false);
     gate.setReady(false);
     await templateHost.shutdown();
+    await delivery.close();
     batcher.stop();
     typing.stopAll();
     await backgroundObserver.flush().catch(() => {});

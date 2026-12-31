@@ -4180,6 +4180,7 @@ async function main() {
     setTemplateReady: (value) => { templateReady = value; },
     gate,
     templateHost,
+    delivery,
     batcher,
     typing,
     backgroundObserver,

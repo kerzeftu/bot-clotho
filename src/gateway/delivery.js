@@ -296,9 +296,11 @@ export class ConversationDeliveryQueue {
     this.sleep = sleep;
     this._queues = new Map();
     this._cancellations = new Map();
+    this._closed = false;
   }
 
   enqueue(key, { delayMs = 0, run, signal = null }) {
+    if (this._closed) return Promise.reject(deliveryCancelledError());
     if (typeof key !== "string" || !key) {
       return Promise.reject(new TypeError("会话 key 必须是非空字符串"));
     }
@@ -389,6 +391,16 @@ export class ConversationDeliveryQueue {
 
   size() {
     return this._queues.size;
+  }
+
+  async close() {
+    if (this._closed) return { closed: true, alreadyClosed: true };
+    this._closed = true;
+    for (const key of this._cancellations.keys()) this.cancel(key);
+    await Promise.allSettled([...this._queues.values()]);
+    this._queues.clear();
+    this._cancellations.clear();
+    return { closed: true, alreadyClosed: false };
   }
 }
 
