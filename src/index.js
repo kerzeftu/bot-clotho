@@ -52,11 +52,13 @@ import {
   listUniqueAdapters,
   pickPrimaryAdapter,
   selectMatchingAdapter,
+  moduleAdapterReady,
 } from "./runtime/bridge-selection.js";
 import { createOneBotModuleFacade as createOneBotModuleFacadeRuntime } from "./runtime/onebot-module-facade.js";
 import { createBridgesModuleFacade as createBridgesModuleFacadeRuntime } from "./runtime/bridges-module-facade.js";
 import { createDisabledQqModuleFacade as createDisabledQqModuleFacadeRuntime } from "./runtime/disabled-qq-module-facade.js";
 import { createLateStage3 as createLateStage3Runtime } from "./runtime/late-stage3.js";
+import { createModuleAdapterSelector } from "./runtime/module-adapter-selection.js";
 import { createConfigController as createConfigControllerRuntime, createMigrationPreviewProvider as createMigrationPreviewProviderRuntime, resolveStateRoot as resolveStateRootRuntime } from "./runtime/assembly-helpers.js";
 import { createQzoneToolPublisher as createQzoneToolPublisherRuntime } from "./runtime/tool-publishers.js";
 import { createCapabilityHost } from "./extensions/host.js";
@@ -1889,52 +1891,11 @@ async function main() {
     return selectMatchingAdapter(listModuleAdapters(), event);
   }
 
-  function requireModuleAdapter(event, operation = "operation") {
-    const entries = listModuleAdapters();
-    if (entries.length === 0) {
-      const error = new Error(
-        `controlPlane=modules：没有可用 OneBot 模块实例执行 ${operation}`,
-      );
-      error.code = "ONEBOT_MODULE_UNAVAILABLE";
-      throw error;
-    }
-    const route = event?.route ?? event?.fact?.route ?? null;
-    const target = event?.target ?? event?.fact?.target ?? null;
-    const explicit =
-      event &&
-      typeof event === "object" &&
-      ((route?.botAccountId !== undefined &&
-        route?.botAccountId !== null &&
-        String(route.botAccountId).trim() !== "") ||
-        (target?.instanceId !== undefined &&
-          target?.instanceId !== null &&
-          String(target.instanceId).trim() !== "") ||
-        (target?.accountId !== undefined &&
-          target?.accountId !== null &&
-          String(target.accountId).trim() !== "") ||
-        (route?.namespace !== undefined &&
-          route?.namespace !== null &&
-          String(route.namespace).trim() !== ""));
-    const matched = selectMatchingModuleAdapter(event);
-    if (matched) return matched;
-    if (explicit) {
-      const error = new Error(
-        `controlPlane=modules：无法按 route/target 唯一匹配 OneBot 模块实例执行 ${operation}`,
-      );
-      error.code = "ONEBOT_MODULE_AMBIGUOUS";
-      throw error;
-    }
-    if (entries.length === 1) return entries[0].adapter;
-    const ready = entries.filter((entry) =>
-      moduleAdapterReady(entry.adapter),
-    );
-    if (ready.length === 1) return ready[0].adapter;
-    const error = new Error(
-      `controlPlane=modules：存在多个 OneBot 模块实例，无法无歧义执行 ${operation}`,
-    );
-    error.code = "ONEBOT_MODULE_AMBIGUOUS";
-    throw error;
-  }
+  const requireModuleAdapter = createModuleAdapterSelector({
+    listAdapters: listModuleAdapters,
+    selectMatchingAdapter: selectMatchingModuleAdapter,
+    ready: moduleAdapterReady,
+  });
 
   function createOneBotModuleFacade() {
     return createOneBotModuleFacadeRuntime({
