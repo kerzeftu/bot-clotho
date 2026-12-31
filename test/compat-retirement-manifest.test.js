@@ -23,3 +23,12 @@ test("only pure delivery and typing facades are marked facade", () => {
     .sort();
   assert.deepEqual(facades, ["delivery", "typing"]);
 });
+
+test("active compat entries retain evidence-backed source consumers", async () => {
+  for (const entry of COMPAT_RETIREMENT_MANIFEST.filter((item) => item.status === "active")) {
+    for (const consumer of entry.sourceConsumers) {
+      const source = await readFile(path.resolve(consumer), "utf8");
+      assert.match(source, new RegExp(`compat/${entry.module}\\.js`), `${entry.module}: ${consumer}`);
+    }
+  }
+});
