@@ -48,6 +48,11 @@ import { createShutdownHandler } from "./runtime/shutdown.js";
 import { createGatewayStateRegistry } from "./gateway/state-registry.js";
 import { createEventState } from "./runtime/event-state.js";
 import { createConversationReplyState } from "./runtime/conversation-reply-state.js";
+import {
+  listUniqueAdapters,
+  pickPrimaryAdapter,
+  selectMatchingAdapter,
+} from "./runtime/bridge-selection.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -1929,103 +1934,15 @@ async function main() {
   let botRoute;
 
   function listModuleAdapters() {
-    const seen = new Set();
-    const entries = [];
-    for (const entry of moduleAdapterByInstance.values()) {
-      if (!entry || !entry.adapter || seen.has(entry.adapter)) continue;
-      seen.add(entry.adapter);
-      entries.push(entry);
-    }
-    return entries;
-  }
-
-  function moduleAdapterReady(adapter) {
-    try {
-      return adapter?.status?.()?.ready === true;
-    } catch {
-      return false;
-    }
+    return listUniqueAdapters(moduleAdapterByInstance.values());
   }
 
   function pickPrimaryModuleAdapter() {
-    const entries = listModuleAdapters();
-    if (entries.length === 0) return null;
-    if (moduleOneBotPrimaryInstanceId) {
-      const primaryEntry = entries.find(
-        (entry) => entry.instanceId === moduleOneBotPrimaryInstanceId,
-      );
-      if (primaryEntry && moduleAdapterReady(primaryEntry.adapter)) {
-        return primaryEntry.adapter;
-      }
-    }
-    const readyEntry = entries.find((entry) =>
-      moduleAdapterReady(entry.adapter),
-    );
-    if (readyEntry) return readyEntry.adapter;
-    if (moduleOneBotPrimaryInstanceId) {
-      const primaryEntry = entries.find(
-        (entry) => entry.instanceId === moduleOneBotPrimaryInstanceId,
-      );
-      if (primaryEntry) return primaryEntry.adapter;
-    }
-    return entries[0].adapter;
+    return pickPrimaryAdapter(listModuleAdapters(), moduleOneBotPrimaryInstanceId);
   }
 
   function selectMatchingModuleAdapter(event) {
-    if (!event || typeof event !== "object") return null;
-    const entries = listModuleAdapters();
-    if (entries.length === 0) return null;
-    const route = event.route ?? event.fact?.route ?? null;
-    const target = event.target ?? event.fact?.target ?? null;
-    const instanceId = target?.instanceId ?? event.instanceId ?? null;
-    if (
-      instanceId !== null &&
-      instanceId !== undefined &&
-      String(instanceId).trim() !== ""
-    ) {
-      const match = entries.find(
-        (entry) => String(entry.instanceId) === String(instanceId),
-      );
-      if (match) return match.adapter;
-    }
-    const botAccountId = route?.botAccountId ?? target?.accountId ?? null;
-    const namespace = route?.namespace ?? target?.namespace ?? null;
-    const hasNamespace =
-      namespace !== null &&
-      namespace !== undefined &&
-      String(namespace).trim() !== "";
-    const hasBotAccount =
-      botAccountId !== null &&
-      botAccountId !== undefined &&
-      String(botAccountId).trim() !== "";
-    if (hasBotAccount) {
-      const matches = entries.filter((entry) => {
-        const adapter = entry.adapter;
-        const observed = adapter.observedAccountId;
-        if (
-          observed === null ||
-          observed === undefined ||
-          String(observed).trim() === ""
-        ) {
-          return false;
-        }
-        if (String(observed) !== String(botAccountId)) return false;
-        if (!hasNamespace) return true;
-        const adapterNamespace =
-          adapter.target?.().namespace ?? entry.namespace ?? "default";
-        return String(adapterNamespace) === String(namespace);
-      });
-      return matches.length === 1 ? matches[0].adapter : null;
-    }
-    if (hasNamespace) {
-      const matches = entries.filter((entry) => {
-        const adapterNamespace =
-          entry.adapter.target?.().namespace ?? entry.namespace ?? "default";
-        return String(adapterNamespace) === String(namespace);
-      });
-      return matches.length === 1 ? matches[0].adapter : null;
-    }
-    return null;
+    return selectMatchingAdapter(listModuleAdapters(), event);
   }
 
   function requireModuleAdapter(event, operation = "operation") {
