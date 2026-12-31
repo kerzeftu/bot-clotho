@@ -5,8 +5,8 @@
 | 路径 | 当前状态 | 生产消费者/用途 | 删除条件 | 复核节点 |
 |---|---|---|---|---|
 | `src/compat/context.js` | 已退役 | 无；仅旧专属测试引用 | 已确认无生产引用，专属测试已删除 | 2026-12-31 |
-| `src/compat/delivery.js` | 保留 | 旧 delivery 导出契约，转发至 `src/gateway/` | 全部外部调用迁移到 gateway 且导出兼容不再被插件/脚本使用 | 下一次主版本 |
-| `src/compat/typing.js` | 保留 | 旧 typing 导出契约，转发至 `src/gateway/` | 同上 | 下一次主版本 |
+| `src/compat/delivery.js` | 保留 | 旧 delivery 导出契约，转发至 `src/gateway/`；主线测试已迁移到 gateway 直接入口 | 全部外部调用迁移到 gateway 且导出兼容不再被插件/脚本使用 | 下一次主版本 |
+| `src/compat/typing.js` | 保留 | 旧 typing 导出契约，转发至 `src/gateway/`；主线测试已迁移到 gateway 直接入口 | 同上 | 下一次主版本 |
 | `src/compat/conversation.js` | 保留 | 旧会话/表达计划入口，仍被 Engine/跟进能力消费 | Engine、follow-up、测试均改用独立 coordinator 后再删 | A5 完成后复核 |
 | `src/compat/memory.js` | 保留 | 旧 memory key 到受限 access 的兼容投影 | 所有调用点改用显式 access，且历史导入完成 | A4/A5 完成后复核 |
 | `src/compat/profile.js` | 保留 | profile 旧 API/数据投影 | profile service 与后台任务完成迁移 | A5 完成后复核 |
