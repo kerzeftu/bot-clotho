@@ -27,6 +27,7 @@ export const GENERATION_FAILURE_CODES = Object.freeze([
   "busy",
   "expression_plan_invalid",
   "delivery_rejected",
+  "engine_closed",
   "unknown",
 ]);
 

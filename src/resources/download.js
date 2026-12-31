@@ -1,5 +1,7 @@
 import { lookup as defaultLookup } from "node:dns/promises";
+import https from "node:https";
 import net from "node:net";
+import { Readable } from "node:stream";
 
 const MAX_REDIRECTS = 3;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -93,6 +95,45 @@ export async function assertPublicHttpsUrl(value, { lookupImpl = defaultLookup }
   return parsed;
 }
 
+async function secureFetch(urlValue, { lookupImpl, signal, headers = {} }) {
+  const parsed = new URL(urlValue);
+  let pinned = [parsed.hostname];
+  if (!net.isIP(parsed.hostname)) {
+    const records = await lookupImpl(parsed.hostname, { all: true, verbatim: true });
+    pinned = records.map((record) => typeof record === "string" ? record : record?.address).filter(Boolean);
+  }
+  const selected = pinned[0];
+  return new Promise((resolve, reject) => {
+    const request = https.request(parsed, {
+      method: "GET",
+      headers,
+      servername: parsed.hostname,
+      lookup(hostname, options, callback) {
+        if (hostname !== parsed.hostname || !pinned.includes(selected)) {
+          callback(Object.assign(new Error("DNS 地址不一致"), { code: "dns_rebind" }));
+          return;
+        }
+        callback(null, selected, net.isIPv4(selected) ? 4 : 6);
+      },
+    }, (response) => {
+      const headers = new Map(Object.entries(response.headers).map(([key, value]) => [key.toLowerCase(), Array.isArray(value) ? value.join(", ") : String(value ?? "")]));
+      resolve({
+        status: response.statusCode ?? 0,
+        ok: (response.statusCode ?? 0) >= 200 && (response.statusCode ?? 0) < 300,
+        headers: { get: (name) => headers.get(String(name).toLowerCase()) ?? null },
+        body: Readable.toWeb(response),
+      });
+    });
+    const abort = () => request.destroy(Object.assign(new Error("aborted"), { name: "AbortError", code: "ABORT_ERR" }));
+    if (signal) {
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+    }
+    request.once("error", reject);
+    request.end();
+  });
+}
+
 /** 有界读取响应体；超过上限立即取消流，避免无界内存占用。 */
 export async function readLimitedBody(response, maxBytes) {
   if (!response?.body || typeof response.body.getReader !== "function") {
@@ -141,7 +182,7 @@ function abortError(error, timeout) {
 export async function downloadBytes(
   urlValue,
   {
-    fetchImpl = globalThis.fetch,
+    fetchImpl = null,
     lookupImpl = defaultLookup,
     maxBytes = 8 * 1024 * 1024,
     timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -149,7 +190,11 @@ export async function downloadBytes(
     accept = "image/*",
   } = {},
 ) {
-  if (typeof fetchImpl !== "function") return { ok: false, reason: "fetch_unavailable" };
+  const transport = fetchImpl ?? ((url, options) => secureFetch(url, {
+    lookupImpl,
+    signal: options?.signal,
+    headers: options?.headers,
+  }));
   if (!Number.isInteger(maxBytes) || maxBytes <= 0) {
     return { ok: false, reason: "invalid_limit" };
   }
@@ -178,11 +223,10 @@ export async function downloadBytes(
         : controller.signal;
     let response;
     try {
-      response = await fetchImpl(current, {
+      response = await transport(current, {
         redirect: "manual",
         signal: combined,
         // 自定义 transport 可使用同一次 DNS 解析；全局 fetch 会忽略该扩展字段。
-        lookup: lookupImpl,
         headers: { accept: acceptHeader },
       });
     } catch (error) {

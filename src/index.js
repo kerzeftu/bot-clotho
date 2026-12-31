@@ -4226,7 +4226,7 @@ async function main() {
     await backupManager?.close();
     backupManager = null;
     await Promise.allSettled([
-      engine.flushMemory({ timeoutMs: 2000 }),
+      engine.close({ timeoutMs: 2000 }),
       conversationState.flush(),
       userUnderstanding.flush(),
     ]);

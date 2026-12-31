@@ -241,6 +241,7 @@ export class Engine {
     this._inflight = new Map();
     this._actionLog = new Map();
     this._lastActionAt = new Map();
+    this._closed = false;
     // 唯一历史提交服务；下面 commitTurn/commitDeliveredTurn 只做兼容转发。
     this.historyCommit = createDeliveryCommitService(this);
     this.readAdapter =
@@ -273,6 +274,9 @@ export class Engine {
    * 会话状态，不规划表达单元，不发送、不操作 typing，也不提交历史。
    */
   async generate(request = {}) {
+    if (this._closed) {
+      return createFailedOutcome({ code: "engine_closed", message: "Engine 已关闭" });
+    }
     if (!request || typeof request !== "object") {
       throw new TypeError("Engine.generate 需要请求对象");
     }
@@ -524,6 +528,9 @@ export class Engine {
   }
 
   async handle(rawEvent, options = {}) {
+    if (this._closed) {
+      return { ok: false, handled: false, reason: "engine_closed" };
+    }
     const event = validateEvent(rawEvent);
     const requestKey = this._requestKey(event);
     if (this._dedupe.has(requestKey)) {
@@ -2967,6 +2974,23 @@ export class Engine {
   async flushMemory(options) {
     if (!this.memory || typeof this.memory.flush !== "function") return true;
     return this.memory.flush(options);
+  }
+
+  /**
+   * 释放 Engine 进程内的协调状态。持久化由 flushMemory/Store 负责；此方法只
+   * 关闭新请求入口并清理去重、队列和阶段动作，供宿主 shutdown 统一调用。
+   */
+  async close(options) {
+    if (this._closed) return { closed: true, alreadyClosed: true };
+    this._closed = true;
+    await this.flushMemory(options);
+    this._stage3Turns.clear();
+    this._conversationQueues.clear();
+    this._dedupe.clear();
+    this._inflight.clear();
+    this._actionLog.clear();
+    this._lastActionAt.clear();
+    return { closed: true, alreadyClosed: false };
   }
 
   /**
