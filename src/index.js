@@ -45,6 +45,7 @@ import {
 } from "./gateway/self-message.js";
 import { createRouteTakeoverService } from "./gateway/takeover.js";
 import { Engine } from "./engine.js";
+import { createShutdownHandler } from "./runtime/shutdown.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -4174,72 +4175,42 @@ async function main() {
   }
   await backgroundRunner.start();
 
-  let closing = false;
-  async function shutdown(signal) {
-    if (closing) return;
-    closing = true;
-    console.log(`收到 ${signal}，正在停止…`);
-    templateReady = false;
-    gate.setReady(false);
-    await templateHost.shutdown();
-    batcher.stop();
-    typing.stopAll();
-    await backgroundObserver.flush().catch(() => {});
-    await backgroundRunner.stop();
-    backgroundObserver.close();
-    await userUnderstanding.stop();
-    if (server) {
-      server.closeIdleConnections?.();
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 3_000);
-        timer.unref?.();
-        server.close(() => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-    }
-    await Promise.allSettled([
-      autonomy.stop(),
-      qzoneComments.stop(),
-      qzoneScenario.stop(),
-      scenarioScheduler.stop(),
-      followUp.stop(),
-      bridgeControlPlane === "modules"
-        ? bridgeModuleManager.close()
-        : qqModule.stop(),
-      bridgeControlPlane === "modules" ? Promise.resolve() : onebotModule.stop(),
-      qzone.stop(),
-    ]);
-    await Promise.allSettled([...inflightEvents.values()]);
-    // 先停初见/群参与的等待候选；已 started 的真实发送仍由 stage3 等待
-    // settle，不在关闭时伪造取消。
-    await groupParticipation?.close();
-    firstContact.close();
-    await goodnight?.close();
-    await stage3.close();
-    await firstContact.drain();
-    await groupParticipation?.drain();
-    await goodnight?.drain();
-    await debugSessions.close();
-    if (actions) await actions.close();
-    await backupManager?.close();
-    backupManager = null;
-    await Promise.allSettled([
-      engine.close({ timeoutMs: 2000 }),
-      conversationState.flush(),
-      userUnderstanding.flush(),
-    ]);
-    await Promise.allSettled([
-      vectorRuntime.close(),
-      store.close(),
-    ]);
-    await Promise.allSettled([
-      stickers?.stop?.(),
-      resources.cleanupTemporaryFiles(),
-    ]);
-    await storage.close();
-  }
+  const shutdown = createShutdownHandler({
+    getServer: () => server,
+    setTemplateReady: (value) => { templateReady = value; },
+    gate,
+    templateHost,
+    batcher,
+    typing,
+    backgroundObserver,
+    backgroundRunner,
+    userUnderstanding,
+    autonomy,
+    qzoneComments,
+    qzoneScenario,
+    scenarioScheduler,
+    followUp,
+    bridgeControlPlane,
+    bridgeModuleManager,
+    qqModule,
+    onebotModule,
+    qzone,
+    inflightEvents,
+    groupParticipation,
+    firstContact,
+    goodnight,
+    stage3,
+    debugSessions,
+    actions,
+    backupManager,
+    engine,
+    conversationState,
+    store,
+    vectorRuntime,
+    stickers,
+    resources,
+    storage,
+  });
 
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.once(signal, () => {
