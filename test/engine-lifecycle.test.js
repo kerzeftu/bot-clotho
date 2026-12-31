@@ -3,6 +3,7 @@ import test from "node:test";
 import { Engine } from "../src/engine.js";
 import { ConversationDeliveryQueue } from "../src/gateway/delivery.js";
 import { createSentMessageRegistry } from "../src/gateway/self-message.js";
+import { CorrectionCoordinator } from "../src/gateway/correction.js";
 
 test("Engine close is idempotent and rejects new work", async () => {
   const engine = new Engine({
@@ -21,6 +22,13 @@ test("Engine close is idempotent and rejects new work", async () => {
     text: "hi",
   }), { ok: false, handled: false, reason: "engine_closed" });
   assert.equal((await engine.generate({})).failure.code, "engine_closed");
+});
+
+test("CorrectionCoordinator close is idempotent and rejects new work", async () => {
+  const corrections = new CorrectionCoordinator({ deliver: async () => ({ status: "sent" }) });
+  assert.deepEqual(corrections.close(), { closed: true, alreadyClosed: false, cancelled: 0 });
+  assert.deepEqual(corrections.close(), { closed: true, alreadyClosed: true });
+  assert.deepEqual(await corrections.handle({}), { status: "cancelled", reason: "shutdown" });
 });
 
 test("sent message registry close clears bounded process state", () => {

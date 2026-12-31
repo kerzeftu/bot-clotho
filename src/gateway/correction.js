@@ -58,6 +58,7 @@ export class CorrectionCoordinator {
   #now;
   #pending = new Map();
   #seq = 0;
+  #closed = false;
 
   constructor({
     journal = null,
@@ -98,6 +99,14 @@ export class CorrectionCoordinator {
 
   cancelAll() {
     return this.cancelForScope({ type: "global" });
+  }
+
+  close() {
+    if (this.#closed) return { closed: true, alreadyClosed: true };
+    this.#closed = true;
+    const cancelled = this.cancelAll();
+    this.#pending.clear();
+    return { closed: true, alreadyClosed: false, cancelled };
   }
 
   async #recordRecall(unitId, status, code, platformMessageId) {
@@ -190,6 +199,7 @@ export class CorrectionCoordinator {
    * @param {AbortSignal|null} [input.signal]
    */
   async handle({ adapter, event, reply, outcome, signal = null } = {}) {
+    if (this.#closed) return { status: "cancelled", reason: "shutdown" };
     const plan = reply?.expressionPlan;
     const typo = plan?.typo;
     if (!isRecord(plan) || !isRecord(typo)) return null;
