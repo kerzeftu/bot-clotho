@@ -54,6 +54,7 @@ import {
   selectMatchingAdapter,
 } from "./runtime/bridge-selection.js";
 import { createOneBotModuleFacade as createOneBotModuleFacadeRuntime } from "./runtime/onebot-module-facade.js";
+import { createBridgesModuleFacade as createBridgesModuleFacadeRuntime } from "./runtime/bridges-module-facade.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -2003,66 +2004,23 @@ async function main() {
   }
 
   function createBridgesModuleFacade() {
-    return {
-      get primary() {
-        return onebot;
-      },
-      async status() {
-        const entries = listModuleAdapters();
-        const instances = entries.map((entry) => {
-          let status = null;
-          try {
-            status = entry.adapter.status?.() ?? null;
-          } catch {
-            status = null;
-          }
-          return {
-            instanceId: entry.instanceId,
-            moduleId: entry.moduleId,
-            epoch: entry.epoch,
-            ...(status && typeof status === "object" ? status : {}),
-          };
-        });
-        const ready = instances.some((item) => item.ready === true);
-        return {
-          channel: "onebot",
-          mode: "managed",
-          controlPlane: "modules",
-          registryCount: entries.length,
-          ready,
-          state: ready
-            ? "ready"
-            : (instances[0]?.state ?? "stopped"),
-          instances,
-        };
-      },
-      canServe(route) {
-        return onebot.canServe(route);
-      },
-      qzoneAdapter() {
-        return onebot;
-      },
-      qzoneRoute() {
-        return botRoute;
-      },
-      async reconcile() {
-        return bridgeModuleManager
+    return createBridgesModuleFacadeRuntime({
+      getPrimary: () => onebot,
+      listAdapters: listModuleAdapters,
+      canServe: (route) => onebot.canServe(route),
+      qzoneRoute: () => botRoute,
+      reconcile: () =>
+        bridgeModuleManager
           ? bridgeModuleManager.reconcile()
-          : { ok: false, modules: [] };
-      },
-      setFenceHandler(handler) {
+          : { ok: false, modules: [] },
+      setFenceHandler: (handler) => {
         moduleFenceHandler = handler;
       },
-      setOwnerChangeHandler(handler) {
+      setOwnerChangeHandler: (handler) => {
         moduleOwnerChangeHandler = handler;
       },
-      configEffective() {
-        return getConfig()?.bridges ?? {};
-      },
-      capabilities() {
-        return [];
-      },
-    };
+      configEffective: () => getConfig()?.bridges ?? {},
+    });
   }
 
   function createDisabledQqModuleFacade() {
