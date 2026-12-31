@@ -1,7 +1,7 @@
 // T12 12-Cutover 最小接线测试：仅使用 T12 临时根与合成旧记忆行；
 // 不启动服务、不读取真实 data/napcat/凭据、不联网、不执行真实切换或恢复。
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -116,6 +116,23 @@ test("T12 缺少预览接口时保持明确的不可用结果，不伪造空预�
   const result = await service.previewMigration({});
   assert.equal(result.ok, false);
   assert.equal(result.code, "MIGRATION_PREVIEW_UNAVAILABLE");
+});
+
+function sourceFilesUnder(dir) {
+  const files = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...sourceFilesUnder(file));
+    else if (entry.isFile() && file.endsWith(".js")) files.push(file);
+  }
+  return files;
+}
+
+test("生产 src 不直接依赖 delivery/typing compat facade", () => {
+  const offenders = sourceFilesUnder(path.join(REPO_ROOT, "src"))
+    .filter((file) => !file.includes(`${path.sep}compat${path.sep}`))
+    .filter((file) => /from ["']\.\/compat\/(delivery|typing)\.js["']|from ["']\.\.\/compat\/(delivery|typing)\.js["']/.test(readFileSync(file, "utf8")));
+  assert.deepEqual(offenders, []);
 });
 
 test("T12 index.js 主装配已切到 gateway 导入并接入迁移预览提供者", () => {
