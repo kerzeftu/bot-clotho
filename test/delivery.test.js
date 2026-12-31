@@ -12,7 +12,7 @@ import {
   planReplySegments,
   segmentReply,
   visibleCharacterCount,
-} from "../src/compat/delivery.js";
+} from "../src/gateway/delivery.js";
 
 const noJitter = {
   enabled: true,
