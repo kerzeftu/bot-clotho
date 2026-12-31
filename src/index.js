@@ -32,7 +32,6 @@ import {
   segmentReply,
 } from "./gateway/delivery.js";
 import { createConversationCoordinator } from "./conversation/coordinator.js";
-import { conversationStateReviewFor } from "./conversation/outcome.js";
 import { prepareCoordinatorTurn } from "./compat/conversation.js";
 import { maxUnitsFor } from "./gateway/expression-plan.js";
 import { createCorrectionCoordinator } from "./gateway/correction.js";
@@ -46,6 +45,7 @@ import {
 import { createRouteTakeoverService } from "./gateway/takeover.js";
 import { Engine } from "./engine.js";
 import { createShutdownHandler } from "./runtime/shutdown.js";
+import { createConversationReplyState } from "./runtime/conversation-reply-state.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
@@ -2817,70 +2817,9 @@ async function main() {
   // 04-Conversation：普通消息与本机用户消息的唯一生成/投递/提交入口。
   // 旧 replyFlow 仅保留给主动场景（FirstContact/Goodnight/FollowUp 等）
   // 的 trusted-plan 投递；普通消息不再调用旧 processEvent。
-  const coordinatorReplies = new Map();
-  const coordinatorSupplementState = new WeakMap();
-  function coordinatorSupplementsFor(request) {
-    if (coordinatorSupplementState.get(request) === true) return [];
-    let raw = [];
-    if (typeof request?.getSupplements === "function") {
-      raw = request.getSupplements() ?? [];
-    } else if (Array.isArray(request?.supplements)) {
-      raw = request.supplements;
-    }
-    const texts = [];
-    for (const supplement of raw) {
-      if (typeof supplement === "string") {
-        if (supplement.trim()) texts.push(supplement);
-        continue;
-      }
-      if (!supplement || typeof supplement !== "object") continue;
-      const text = eventHistoryText(supplement);
-      if (!text || !text.trim()) continue;
-      const sourceEventIds = (supplement.sourceEventIds ?? []).filter(
-        (id) => typeof id === "string" && id,
-      );
-      // 保留每个补充事件的真实账本引用；没有引用时不伪造来源。
-      texts.push(sourceEventIds.length ? { text, sourceEventIds } : text);
-    }
-    return texts;
-  }
-  function coordinatorReplyFor({ prepared, turnView, request, outcome, config }) {
-    const existing = coordinatorReplies.get(turnView.turnId);
-    if (existing) return existing;
-    const event = request.event;
-    const access = prepared?.planInput?.access ?? null;
-    const sourceSnapshot = prepared?.planInput?.sourceSnapshot ?? null;
-    const replyText = outcome?.reply?.text ?? "";
-    const reply = {
-      text: replyText,
-      faces: Array.isArray(outcome?.reply?.faces) ? outcome.reply.faces.slice() : [],
-      images: Array.isArray(outcome?.reply?.images) ? outcome.reply.images.slice() : [],
-      media: Array.isArray(outcome?.reply?.media) ? outcome.reply.media.slice() : [],
-      turn: {
-        conversationKey: prepared?.conversationKey ?? conversationKeyFor(event),
-        stateKey: prepared?.stateKey ?? null,
-        userText: prepared?.userText ?? event?.text ?? "",
-        assistantText: replyText || null,
-        memoryKey: prepared?.memoryKey ?? null,
-        history: [],
-        config,
-        event,
-        explicitRemembered: false,
-        stateReview: conversationStateReviewFor(outcome),
-        styleFlags: null,
-        access,
-        sourceSnapshot,
-        evidenceSnapshot: prepared?.contextRefs?.evidenceSnapshot ?? sourceSnapshot,
-        evidenceKeys: prepared?.contextRefs?.evidenceSnapshot?.keys ?? [],
-        sourceEventIds: prepared?.planInput?.sourceEventIds ?? eventSourceIds(event),
-        contextRefs: prepared?.contextRefs ?? null,
-        weakMedia: prepared?.weakMedia === true,
-        localCommand: prepared?.contextRefs?.localCommand === true,
-      },
-    };
-    coordinatorReplies.set(turnView.turnId, reply);
-    return reply;
-  }
+  const coordinatorReplyState = createConversationReplyState();
+  const coordinatorSupplementsFor = coordinatorReplyState.supplementsFor;
+  const coordinatorReplyFor = coordinatorReplyState.replyFor;
 
   const coordinator = createConversationCoordinator({
     getConfig,
@@ -2986,12 +2925,12 @@ async function main() {
         final: final === true,
       });
       if (supplements.length > 0) {
-        coordinatorSupplementState.set(request, true);
+        coordinatorReplyState.markSupplementsCommitted(request);
         if (typeof request.markSupplementsCommitted === "function") {
           request.markSupplementsCommitted();
         }
       }
-      if (final === true) coordinatorReplies.delete(turnView.turnId);
+      if (final === true) coordinatorReplyState.forget(turnView.turnId);
       return committed;
     },
     applyCandidates: async ({ request, prepared, outcome }) => {
@@ -4184,6 +4123,7 @@ async function main() {
     sentRegistry,
     corrections,
     interactions,
+    coordinatorReplyState,
     batcher,
     typing,
     backgroundObserver,
