@@ -4,6 +4,7 @@ import { Engine } from "../src/engine.js";
 import { ConversationDeliveryQueue } from "../src/gateway/delivery.js";
 import { createSentMessageRegistry } from "../src/gateway/self-message.js";
 import { CorrectionCoordinator } from "../src/gateway/correction.js";
+import { createConversationReplyState } from "../src/runtime/conversation-reply-state.js";
 
 test("Engine close is idempotent and rejects new work", async () => {
   const engine = new Engine({
@@ -29,6 +30,20 @@ test("CorrectionCoordinator close is idempotent and rejects new work", async () 
   assert.deepEqual(corrections.close(), { closed: true, alreadyClosed: false, cancelled: 0 });
   assert.deepEqual(corrections.close(), { closed: true, alreadyClosed: true });
   assert.deepEqual(await corrections.handle({}), { status: "cancelled", reason: "shutdown" });
+});
+
+test("conversation reply state deduplicates turns and clears on close", () => {
+  const state = createConversationReplyState();
+  const request = { event: { channel: "local", text: "hi" } };
+  const turnView = { turnId: "turn-1" };
+  const prepared = { userText: "hi", planInput: {} };
+  const first = state.replyFor({ prepared, turnView, request, outcome: { reply: { text: "ok" } }, config: {} });
+  const second = state.replyFor({ prepared, turnView, request, outcome: { reply: { text: "changed" } }, config: {} });
+  assert.equal(second, first);
+  state.forget(turnView.turnId);
+  const third = state.replyFor({ prepared, turnView, request, outcome: { reply: { text: "new" } }, config: {} });
+  assert.notEqual(third, first);
+  assert.deepEqual(state.close(), { closed: true });
 });
 
 test("sent message registry close clears bounded process state", () => {
