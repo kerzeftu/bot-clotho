@@ -21,7 +21,6 @@ import {
   relationshipSubject,
 } from "./conversation-state.js";
 import {
-  ConversationDeliveryQueue,
   buildCompatExpressionPlan as legacyBuildCompatExpressionPlan,
   calculateReplyDelay,
   conversationDeliveryKey,
@@ -65,7 +64,7 @@ import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
 import { createQzoneScenarioCoordinator } from "./hub/scenarios/qzone.js";
-import { LearningRepository } from "./learning/repository.js";
+import { createPersistenceBootstrap } from "./runtime/persistence-bootstrap.js";
 import { AttentionService } from "./learning/attention-service.js";
 import { BackgroundObserver } from "./background/observer.js";
 import { BackgroundJobRunner } from "./background/job-runner.js";
@@ -176,8 +175,6 @@ import { Perception } from "./security/perception.js";
 import { ReadGate } from "./security/read-gate.js";
 import { cleanupDeletedSources } from "./security/derived-cleanup.js";
 import { SourceService } from "./sources/service.js";
-import { DeliveryRepository } from "./storage/delivery.js";
-import { SqliteStorage } from "./storage/sqlite.js";
 import { TypingIndicator } from "./gateway/typing.js";
 import { UserUnderstanding } from "./user-understanding.js";
 import { WebSearchClient } from "./web-search.js";
@@ -1025,35 +1022,23 @@ async function main() {
   const controller = createConfigController(await loadConfig(stateRoot));
   const baseGetConfig = controller.getConfig;
   const getConfig = () => gate.effectiveConfig(baseGetConfig());
-  const delivery = new ConversationDeliveryQueue();
-  gatewayState.register("delivery", delivery);
-  const storage = new SqliteStorage(stateRoot);
-  const store = new Store(stateRoot, { storage });
-  await store.init();
-  // 阶段8三线备份：manager 必须在存储可用后创建，并先于 Store/SQLite 关闭。
-  // 并行开发期 T01 模块可能尚未落地；只有模块不存在时降级（显式 503），
-  // 其余初始化错误照常抛出，不能把备份故障伪装成可用。
-  let backupManager = null;
-  try {
-    const { createBackupManager } = await import("./storage/backup-manager.js");
-    backupManager = createBackupManager({
-      storage,
-      root: ROOT,
-      stateRoot,
-      getConfig,
-      logger,
-    });
-    await backupManager.start();
-  } catch (error) {
-    if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
-    safeLog(logger, "error", "备份 manager 模块尚未落地，/api/backups 暂不可用", error);
-  }
-  // 增量学习仓库复用主 SQLite；legacy JSON 仅在恢复治理完成后一次性导入。
-  const learning = new LearningRepository(storage);
-  const canImportLegacy = gate.restoreState().governanceComplete === true;
-  const journal = new DeliveryRepository(storage);
-  const recovery = await journal.recover();
-  await journal.flushAudit();
+  const {
+    delivery,
+    storage,
+    store,
+    backupManager,
+    learning,
+    canImportLegacy,
+    journal,
+    recovery,
+  } = await createPersistenceBootstrap({
+    stateRoot,
+    root: ROOT,
+    getConfig,
+    logger,
+    gatewayState,
+    gate,
+  });
 
   // debug 会话在本进程内只存在内存；budgeted 包装通过 facade 读取当前
   // controller，避免初始化顺序把早期调用变成“免费”。
