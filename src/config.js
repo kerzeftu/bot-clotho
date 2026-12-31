@@ -6,6 +6,7 @@ import { DEFAULT_PERSONA } from "./persona/default-persona.js";
 import { reconcileTemplateConfig, validateTemplateConfig } from './bridges/template-config.js';
 import { JOB_MODES, JOB_TYPE_LIST, isPlainObject as isPlainJobObject } from "./background/job-envelope.js";
 import { normalizeVectorConfig } from "./vector/config.js";
+import { preserveBlankSecrets } from "./config/secret-registry.js";
 
 function deepFreeze(value) {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
@@ -2151,53 +2152,6 @@ function validateConfig(config) {
     throw new TypeError("demo 必须是布尔值");
   }
   return config;
-}
-
-function preserveBlankSecrets(next, previous) {
-  if (!next.ai.apiKey.trim()) next.ai.apiKey = previous.ai.apiKey;
-  if (!next.qq.secret.trim()) next.qq.secret = previous.qq.secret;
-  if (!next.onebot.token.trim()) next.onebot.token = previous.onebot.token;
-  if (Array.isArray(next.bridges?.instances)) {
-    const previousInstances = Array.isArray(previous.bridges?.instances)
-      ? previous.bridges.instances
-      : [];
-    const previousById = new Map(
-      previousInstances.map((item) => [String(item?.instanceId ?? ""), item]),
-    );
-    for (const [index, item] of next.bridges.instances.entries()) {
-      if (!item?.transport || typeof item.transport.token !== "string") continue;
-      if (item.transport.token.trim()) continue;
-      const prior =
-        previousById.get(String(item.instanceId ?? "")) ?? previousInstances[index];
-      item.transport.token = String(prior?.transport?.token ?? "");
-    }
-  }
-  if (!next.webSearch.apiKey.trim()) {
-    next.webSearch.apiKey = previous.webSearch?.apiKey ?? "";
-  }
-  if (!next.inputMedia.asr.apiKey.trim()) {
-    next.inputMedia.asr.apiKey = previous.inputMedia?.asr?.apiKey ?? "";
-  }
-  if (!next.inputMedia.vision.apiKey.trim()) {
-    next.inputMedia.vision.apiKey = previous.inputMedia?.vision?.apiKey ?? "";
-  }
-  if (!next.mediaGeneration.image.apiKey.trim()) {
-    next.mediaGeneration.image.apiKey =
-      previous.mediaGeneration?.image?.apiKey ?? "";
-  }
-  if (!next.mediaGeneration.audio.apiKey.trim()) {
-    next.mediaGeneration.audio.apiKey =
-      previous.mediaGeneration?.audio?.apiKey ?? "";
-  }
-  // 向量凭据独立保存，绝不复用聊天/消息媒体的 key；空值提交沿用旧值。
-  if (
-    isPlainObject(next.vector?.remote) &&
-    typeof next.vector.remote.apiKey === "string" &&
-    !next.vector.remote.apiKey.trim()
-  ) {
-    next.vector.remote.apiKey = previous.vector?.remote?.apiKey ?? "";
-  }
-  return next;
 }
 
 function configPath(root) {

@@ -188,6 +188,11 @@ test("search and fetch validate inputs", async () => {
   );
   await assert.rejects(client.search({ query: "test", count: 0 }), /1\.\.50/);
   await assert.rejects(client.fetch({ url: "ftp://example.com/a" }), /HTTP\/HTTPS/);
+  const insecure = makeClient({
+    baseUrl: "http://api.deepseek.com",
+    fetchImpl: async () => response({ results: [] }),
+  });
+  await assert.rejects(insecure.search({ query: "test" }), /Base URL 无效/);
   await assert.rejects(
     client.fetch({ url: "https://user:pass@example.com/a" }),
     /HTTP\/HTTPS/,

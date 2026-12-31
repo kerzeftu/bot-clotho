@@ -181,6 +181,8 @@ export async function downloadBytes(
       response = await fetchImpl(current, {
         redirect: "manual",
         signal: combined,
+        // 自定义 transport 可使用同一次 DNS 解析；全局 fetch 会忽略该扩展字段。
+        lookup: lookupImpl,
         headers: { accept: acceptHeader },
       });
     } catch (error) {

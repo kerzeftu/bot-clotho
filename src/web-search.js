@@ -21,7 +21,7 @@ function validHttpUrl(value) {
   try {
     const parsed = new URL(value);
     return (
-      ["http:", "https:"].includes(parsed.protocol) &&
+      parsed.protocol === "https:" &&
       Boolean(parsed.host) &&
       !parsed.username &&
       !parsed.password
