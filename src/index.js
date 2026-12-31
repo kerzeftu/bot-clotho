@@ -45,6 +45,7 @@ import {
 import { createRouteTakeoverService } from "./gateway/takeover.js";
 import { Engine } from "./engine.js";
 import { createShutdownHandler } from "./runtime/shutdown.js";
+import { createGatewayStateRegistry } from "./gateway/state-registry.js";
 import { createConversationReplyState } from "./runtime/conversation-reply-state.js";
 import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
@@ -768,6 +769,7 @@ export function createLegacyReplyFlow({
     appendCorrected: (reply, delivered) =>
       appendDeliveredCorrection(engine, reply, delivered),
   });
+  const gatewayState = createGatewayStateRegistry();
 
   async function processEventInner(
     adapter,
@@ -1072,6 +1074,7 @@ async function main() {
   const baseGetConfig = controller.getConfig;
   const getConfig = () => gate.effectiveConfig(baseGetConfig());
   const delivery = new ConversationDeliveryQueue();
+  gatewayState.register("delivery", delivery);
   const storage = new SqliteStorage(stateRoot);
   const store = new Store(stateRoot, { storage });
   await store.init();
@@ -2475,6 +2478,7 @@ async function main() {
     return result;
   });
   const typing = new TypingIndicator({ getConfig, adapter: onebot, logger });
+  gatewayState.register("typing", typing);
   const qzoneAdapter = bridges.qzoneAdapter();
   const qzoneEdge = createQzoneEdge({ onebot: qzoneAdapter, logger });
   // 10-Extensions：空间服务层默认关闭；显式启用时才创建，且只包装既有 qzoneEdge，
@@ -2818,6 +2822,7 @@ async function main() {
   // 旧 replyFlow 仅保留给主动场景（FirstContact/Goodnight/FollowUp 等）
   // 的 trusted-plan 投递；普通消息不再调用旧 processEvent。
   const coordinatorReplyState = createConversationReplyState();
+  gatewayState.register("conversation-reply-state", coordinatorReplyState);
   const coordinatorSupplementsFor = coordinatorReplyState.supplementsFor;
   const coordinatorReplyFor = coordinatorReplyState.replyFor;
 
@@ -3087,6 +3092,7 @@ async function main() {
   // 进程内真实回执登记：覆盖 route 尚未登记、没有持久 attempt 的控制面
   // 发送（G1），并处理“回声先于 RPC 回执”的短暂窗口。
   const sentRegistry = createSentMessageRegistry();
+  gatewayState.register("sent-message-registry", sentRegistry);
 
   const binding = new BindingService(identity);
   const bindingRouter = new BindingCommandRouter({
@@ -3252,6 +3258,8 @@ async function main() {
     },
     logger,
   });
+  gatewayState.register("interactions", interactions);
+  gatewayState.register("corrections", corrections);
 
   // 入站消息同时记入 hub ActivityService（care/takeover/夜间联系的真实来源）。
   // 按 eventId 幂等；没有合法 sourceKey/route 时明确跳过，不伪造来源。
@@ -4154,6 +4162,7 @@ async function main() {
     stickers,
     resources,
     storage,
+    gatewayState,
   });
 
   for (const signal of ["SIGINT", "SIGTERM"]) {

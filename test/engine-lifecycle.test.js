@@ -5,6 +5,7 @@ import { ConversationDeliveryQueue } from "../src/gateway/delivery.js";
 import { createSentMessageRegistry } from "../src/gateway/self-message.js";
 import { CorrectionCoordinator } from "../src/gateway/correction.js";
 import { createConversationReplyState } from "../src/runtime/conversation-reply-state.js";
+import { createGatewayStateRegistry } from "../src/gateway/state-registry.js";
 
 test("Engine close is idempotent and rejects new work", async () => {
   const engine = new Engine({
@@ -44,6 +45,18 @@ test("conversation reply state deduplicates turns and clears on close", () => {
   const third = state.replyFor({ prepared, turnView, request, outcome: { reply: { text: "new" } }, config: {} });
   assert.notEqual(third, first);
   assert.deepEqual(state.close(), { closed: true });
+});
+
+test("gateway state registry closes registered resources once and reports failures", async () => {
+  const registry = createGatewayStateRegistry();
+  const events = [];
+  registry.register("first", { close: () => events.push("first") });
+  registry.register("second", { close: async () => events.push("second") });
+  assert.equal(registry.size, 2);
+  assert.deepEqual(await registry.close(), { closed: true });
+  assert.deepEqual(events, ["first", "second"]);
+  assert.deepEqual(await registry.close(), { closed: true, alreadyClosed: true });
+  assert.throws(() => registry.register("late", { close() {} }), /registry is closed/);
 });
 
 test("sent message registry close clears bounded process state", () => {

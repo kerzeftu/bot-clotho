@@ -38,6 +38,7 @@ export function createShutdownHandler({
   stickers,
   resources,
   storage,
+  gatewayState,
 }) {
   let closing = false;
   return async function shutdown(signal) {
@@ -47,13 +48,18 @@ export function createShutdownHandler({
     setTemplateReady(false);
     gate.setReady(false);
     await templateHost.shutdown();
-    await delivery.close();
-    sentRegistry?.close?.();
-    corrections?.close?.();
+    if (gatewayState) await gatewayState.close();
+    else {
+      await delivery.close();
+      sentRegistry?.close?.();
+      corrections?.close?.();
+    }
     batcher.stop();
-    typing.close?.();
-    interactions?.close?.();
-    coordinatorReplyState?.close?.();
+    if (!gatewayState) {
+      typing.close?.();
+      interactions?.close?.();
+      coordinatorReplyState?.close?.();
+    }
     await backgroundObserver.flush().catch(() => {});
     await backgroundRunner.stop();
     backgroundObserver.close();
