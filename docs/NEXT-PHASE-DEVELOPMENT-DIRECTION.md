@@ -1,6 +1,6 @@
 # bot-clotho 下一阶段开发方向：Bug 修复与 Core 抽取
 
-状态：已创建 7 个互不依赖、可并行推进的 GitHub Issues（#17–#23）；本轮已落地 A1、A2、A4、A6，完成 A3 运行时关闭协调器抽取与 A5 Engine/Delivery/Correction/Self-message/Typing/Interaction 生命周期收窄；已将普通会话回复的短期状态抽取到 `src/runtime/conversation-reply-state.js` 并纳入 shutdown；最新受控全量测试为 1217 tests、1210 pass、0 fail、7 skipped，`npm run check` 通过；已新增 `src/gateway/state-registry.js`，统一登记 delivery、typing、conversation reply、self-message、interactions、corrections 的关闭生命周期；更深的业务组合拆分仍需后续独立重构。
+状态：已创建 7 个互不依赖、可并行推进的 GitHub Issues（#17–#23）；本轮已落地 A1、A2、A4、A6，完成 A3 运行时关闭协调器抽取与 A5 Engine/Delivery/Correction/Self-message/Typing/Interaction 生命周期收窄；已将普通会话回复的短期状态抽取到 `src/runtime/conversation-reply-state.js` 并纳入 shutdown；最新受控全量测试为 1221 tests、1214 pass、0 fail、7 skipped，`npm run check` 通过；已新增 `src/gateway/state-registry.js`，统一登记 delivery、typing、conversation reply、self-message、interactions、corrections 的关闭生命周期；更深的业务组合拆分仍需后续独立重构。
 
 ## 1. 目标与非目标
 
@@ -59,7 +59,7 @@
 
 ### A4 Core 依赖方向与可抽取边界
 
-定义 `core-domain` 的允许依赖：contracts、keys、route/identity/source、authorization、conversation、budget、action state、delivery state 和 persistence ports。平台能力改由 adapter 注入；Core 不导入 QQ/OneBot/Qzone/Web/persona/provider。先在当前仓库内形成 package 边界，不立即拆微服务。
+定义 `core-domain` 的允许依赖：contracts、keys、route/identity/source、authorization、conversation、budget、action state、delivery state 和 persistence ports。当前仓库已用 `src/core/ports.js` 固化最小结构契约：persistence 需要 `read`/`write`/`transaction`，transport 需要 `send`/`typing`；平台能力仍由 adapter 注入，Core 不导入 QQ/OneBot/Qzone/Web/persona/provider。先在当前仓库内形成 package 边界，不立即拆微服务。
 
 ### A5 Engine、Gateway 与状态生命周期收窄
 
