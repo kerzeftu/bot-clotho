@@ -128,6 +128,19 @@ function sourceFilesUnder(dir) {
   return files;
 }
 
+test("delivery/typing compat facade only re-export gateway authority", async () => {
+  const [deliveryCompat, deliveryGateway, typingCompat, typingGateway] = await Promise.all([
+    import("../src/compat/delivery.js"),
+    import("../src/gateway/delivery.js"),
+    import("../src/compat/typing.js"),
+    import("../src/gateway/typing.js"),
+  ]);
+  assert.deepEqual(Object.keys(deliveryCompat).sort(), Object.keys(deliveryGateway).sort());
+  assert.deepEqual(Object.keys(typingCompat).sort(), Object.keys(typingGateway).sort());
+  for (const key of Object.keys(deliveryCompat)) assert.equal(deliveryCompat[key], deliveryGateway[key]);
+  for (const key of Object.keys(typingCompat)) assert.equal(typingCompat[key], typingGateway[key]);
+});
+
 test("生产 src 不直接依赖 delivery/typing compat facade", () => {
   const offenders = sourceFilesUnder(path.join(REPO_ROOT, "src"))
     .filter((file) => !file.includes(`${path.sep}compat${path.sep}`))
