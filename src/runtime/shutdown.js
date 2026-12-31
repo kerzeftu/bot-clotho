@@ -6,6 +6,7 @@ export function createShutdownHandler({
   delivery,
   sentRegistry,
   corrections,
+  interactions,
   batcher,
   typing,
   backgroundObserver,
@@ -49,7 +50,8 @@ export function createShutdownHandler({
     sentRegistry?.close?.();
     corrections?.close?.();
     batcher.stop();
-    typing.stopAll();
+    typing.close?.();
+    interactions?.close?.();
     await backgroundObserver.flush().catch(() => {});
     await backgroundRunner.stop();
     backgroundObserver.close();

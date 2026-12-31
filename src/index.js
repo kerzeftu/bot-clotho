@@ -4183,6 +4183,7 @@ async function main() {
     delivery,
     sentRegistry,
     corrections,
+    interactions,
     batcher,
     typing,
     backgroundObserver,

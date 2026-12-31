@@ -74,6 +74,7 @@ export function createLocalInteractionService({
   }
 
   const lastRun = new Map();
+  let closed = false;
 
   function pruneCooldowns(current) {
     while (lastRun.size > COOLDOWN_MEMORY_LIMIT) {
@@ -93,6 +94,13 @@ export function createLocalInteractionService({
     const current = now();
     pruneCooldowns(current);
     lastRun.set(key, current);
+  }
+
+  function close() {
+    if (closed) return { closed: true, alreadyClosed: true };
+    closed = true;
+    lastRun.clear();
+    return { closed: true, alreadyClosed: false };
   }
 
   function blockedByGates(event, routeId) {
@@ -285,6 +293,7 @@ export function createLocalInteractionService({
   }
 
   async function handlePoke({ adapter, event } = {}) {
+    if (closed) return { status: "cancelled", reason: "shutdown" };
     const fact = event?.fact;
     if (!fact || fact.kind !== "poke") {
       return { status: "skipped", reason: "not_poke" };
@@ -372,6 +381,7 @@ export function createLocalInteractionService({
   }
 
   async function handleMessage({ adapter, event } = {}) {
+    if (closed) return { status: "cancelled", reason: "shutdown" };
     const fact = event?.fact;
     if (!fact || fact.kind !== "message" || fact.direction !== "in") {
       return { status: "skipped", reason: "not_inbound_message" };
@@ -441,6 +451,7 @@ export function createLocalInteractionService({
   return {
     handlePoke,
     handleMessage,
+    close,
     constants: Object.freeze({
       REACTION_COOLDOWN_MS,
       POKE_COOLDOWN_MS,

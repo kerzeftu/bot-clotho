@@ -43,9 +43,11 @@ export class TypingIndicator {
     this.timers = timers;
     this.now = now;
     this._entries = new Map();
+    this._closed = false;
   }
 
   start(event) {
+    if (this._closed) return () => {};
     if (!this._shouldStart(event)) return () => {};
 
     const key = conversationDeliveryKey(event);
@@ -86,6 +88,13 @@ export class TypingIndicator {
       this._clear(entry.timer);
     }
     this._entries.clear();
+  }
+
+  close() {
+    if (this._closed) return { closed: true, alreadyClosed: true };
+    this._closed = true;
+    this.stopAll();
+    return { closed: true, alreadyClosed: false };
   }
 
   size() {

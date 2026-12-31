@@ -114,6 +114,20 @@ test("starts once, refreshes, and stops per conversation", async () => {
   assert.equal(h.typing.size(), 0);
 });
 
+test("close stops indicators and rejects later starts", async () => {
+  const h = harness();
+  h.typing.start(privateEvent());
+  await tick();
+  assert.equal(h.typing.size(), 1);
+  assert.deepEqual(h.typing.close(), { closed: true, alreadyClosed: false });
+  assert.equal(h.typing.size(), 0);
+  assert.equal(h.intervals.size, 0);
+  assert.deepEqual(h.typing.close(), { closed: true, alreadyClosed: true });
+  h.typing.start(privateEvent("10002"));
+  await tick();
+  assert.equal(h.typing.size(), 0);
+});
+
 test("skips groups, official QQ, local chat, pause, and disabled config", async () => {
   const h = harness();
   const stopGroup = h.typing.start({
