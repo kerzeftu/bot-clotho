@@ -133,7 +133,7 @@ import {
 } from "./core/notices.js";
 import { ActionService } from "./hub/actions.js";
 import { ActivityService } from "./hub/activity.js";
-import { BudgetService } from "./hub/budget.js";
+import { createBudgetRuntime } from "./runtime/budget-bootstrap.js";
 import {
   createBudgetedChat,
   createBudgetedWebSearch,
@@ -144,7 +144,6 @@ import { Stage3Hub } from "./hub/stage3.js";
 import { RelationshipService } from "./memory/relationships.js";
 import {
   createEventRuntimeContext,
-  currentRuntimeContext,
   runWithRuntimeContext,
 } from "./hub/runtime-context.js";
 import { IngressService } from "./hub/ingress.js";
@@ -1043,31 +1042,12 @@ async function main() {
   // debug 会话在本进程内只存在内存；budgeted 包装通过 facade 读取当前
   // controller，避免初始化顺序把早期调用变成“免费”。
   const debugState = { current: null };
-  const budget = new BudgetService(storage, {
-    getPolicy: () => {
-      const context = currentRuntimeContext();
-      const config =
-        debugState.current && context?.route
-          ? debugState.current.effectiveConfig(getConfig(), context.route)
-          : getConfig();
-      const policy = config?.budget ?? {};
-      return {
-        currency: policy.currency ?? null,
-        dailyLimitMicros: policy.dailyLimitMicros ?? null,
-        supportReserveMicros: policy.supportReserveMicros ?? 0,
-        maxRequestsPerDay: policy.maxRequestsPerDay ?? null,
-        maxTokensPerDay: policy.maxTokensPerDay ?? null,
-      };
-    },
+  const { budget, budgetDebugFacade } = createBudgetRuntime({
+    storage,
+    getConfig,
+    debugState,
   });
   await budget.recover();
-  const budgetDebugFacade = {
-    isCurrent: (token) => debugState.current?.isCurrent(token) === true,
-    ignoreCostFor: (sessionId) =>
-      debugState.current?.ignoreCostFor(sessionId) === true,
-    effectiveConfig: (config, route) =>
-      debugState.current?.effectiveConfig(config, route) ?? config,
-  };
   // 四类现有 provider 的能力门面：只统一取消/超时/usage/错误语义，
   // 预算仍由下面的 budgeted 包装在原调用边界记一次。
   const webSearchClient = new WebSearchClient({ getConfig, logger });
