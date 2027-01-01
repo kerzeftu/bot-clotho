@@ -157,16 +157,12 @@ import { GoodnightPreferenceCommand } from "./hub/goodnight-preference.js";
 import { GoodnightCoordinator } from "./hub/scenarios/goodnight.js";
 import { createCandidateService } from "./hub/candidates/index.js";
 import { FriendRequestService } from "./hub/friend-requests.js";
-import { GovernanceHub } from "./hub/governance.js";
 import { BindingService } from "./identity/binding.js";
-import { IdentityService } from "./identity/service.js";
-import { ListService } from "./security/lists.js";
 import { Perception } from "./security/perception.js";
-import { ReadGate } from "./security/read-gate.js";
 import { cleanupDeletedSources } from "./security/derived-cleanup.js";
-import { SourceService } from "./sources/service.js";
 import { TypingIndicator } from "./gateway/typing.js";
 import { UserUnderstanding } from "./user-understanding.js";
+import { createGovernanceRuntime } from "./runtime/governance-bootstrap.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -1050,7 +1046,6 @@ async function main() {
     debug: budgetDebugFacade,
   });
 
-  const identity = new IdentityService(storage);
   const {
     personaAccountService,
     personaService,
@@ -1065,11 +1060,11 @@ async function main() {
     logger,
     warn: (message) => safeLog(logger, "warn", message),
   });
-  const sources = new SourceService(storage);
-  const sourcesInit = await sources.init();
-  if (!sourcesInit.ok) {
-    throw new Error(`治理日志不可用：${sourcesInit.message ?? sourcesInit.code}`);
-  }
+  const { identity, sources, lists, hub, readGate } = await createGovernanceRuntime({
+    storage,
+    journal,
+    logger,
+  });
   const { resources, inputMediaStore, inputMedia, generation } =
     await createResourceMediaRuntime({
       storage,
@@ -1081,16 +1076,6 @@ async function main() {
         warn: (message, error) => safeLog(logger, "warn", message, error),
       },
     });
-  const lists = new ListService(storage);
-  const hub = new GovernanceHub({
-    storage,
-    identity,
-    sources,
-    lists,
-    delivery: journal,
-    logger,
-  });
-  const readGate = new ReadGate({ hub, storage, logger });
   // 03 统一读写门面：旧 Manager/Store/Understanding 只作兼容适配，不再另持权威。
   const memoryService = createMemoryService({
     storage,
