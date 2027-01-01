@@ -158,6 +158,7 @@ import { createScenarioDeliver } from "./runtime/scenario-delivery.js";
 import { createScenarioRuntime } from "./runtime/scenario-bootstrap.js";
 import { createCommandBoundaries } from "./runtime/command-boundaries.js";
 import { createReconnectHandler } from "./runtime/reconnect.js";
+import { createRuntimeStartup } from "./runtime/runtime-startup.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -3324,14 +3325,6 @@ async function main() {
     });
   }
 
-  async function startModule(module, name) {
-    try {
-      await module.start();
-    } catch (error) {
-      safeLog(logger, "error", `${name} adapter failed to start`, error);
-    }
-  }
-
   // Changing the owner plane needs a clean boot: saved config alone cannot
   // prove that legacy sockets and pending transports have drained.
   let templateReady = false;
@@ -3463,40 +3456,22 @@ async function main() {
     console.log("控制台仅监听 127.0.0.1。上面的随机令牌只保存在当前浏览器会话。");
   }
 
-  if (templateBoot) {
-    templateReady = true;
-  } else if (bridgeControlPlane === "modules") {
-    // modules 只启动状态里显式 enabled/desiredEnabled 的模块/实例；
-    // 不自动导入或启用旧 config.onebot，不建立第二条连接。
-    try {
-      const result = await bridgeModuleManager.reconcile();
-      for (const item of result?.modules ?? []) {
-        if (item && item.ok === false) {
-          safeLog(
-            logger,
-            "error",
-            `bridge module ${item.moduleId ?? "unknown"} failed to reconcile`,
-            item.error,
-          );
-        }
-      }
-    } catch (error) {
-      safeLog(logger, "error", "bridge modules reconcile failed", error);
-    }
-  } else {
-    await Promise.all([
-      startModule(qqModule, "QQ"),
-      startModule(onebotModule, "OneBot"),
-    ]);
-  }
-  refreshBotRoute();
   // Legacy producers capture the primary adapter, not a verified instance lease.
   // Never run them against a template plane, even with persisted pending work.
-  if (!templateBoot) {
-    await followUp.start();
-    await scenarioScheduler.start();
-  }
-  await backgroundRunner.start();
+  await createRuntimeStartup({
+    templateBoot,
+    bridgeControlPlane,
+    bridgeModuleManager,
+    qqModule,
+    onebotModule,
+    logger,
+    safeLog,
+    setTemplateReady: (value) => { templateReady = value; },
+    refreshBotRoute,
+    followUp,
+    scenarioScheduler,
+    backgroundRunner,
+  })();
 
   const shutdown = createShutdownHandler({
     getServer: () => server,
