@@ -160,6 +160,7 @@ import { TypingIndicator } from "./gateway/typing.js";
 import { UserUnderstanding } from "./user-understanding.js";
 import { createGovernanceRuntime } from "./runtime/governance-bootstrap.js";
 import { createSocialStateRuntime } from "./runtime/social-state-bootstrap.js";
+import { createScenarioDeliver } from "./runtime/scenario-delivery.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -2523,6 +2524,7 @@ async function main() {
   // 真实首轮（0..60s）后至多一次本地模板欢迎。通知不是用户消息，模板
   // 不调用模型、不伪造 user 回合；真实发送仍走原 gateway/unit/attempt，
   // 发送成功后才写 assistant-only 引用并显式更新 bot 活动。
+  const scenarioDeliver = createScenarioDeliver({ replyFlow, onebot });
   const firstContact = new FirstContactCoordinator({
     storage,
     logger,
@@ -2535,17 +2537,7 @@ async function main() {
     store,
     readGate,
     candidateService,
-    deliver: (args) =>
-      replyFlow.deliverPreparedPlan(onebot, args.event, args.reply, {
-        plan: args.plan,
-        access: args.access,
-        sourceEventIds: args.sourceEventIds,
-        inputVersion: args.inputVersion,
-        accessVersion: args.accessVersion,
-        signal: args.signal,
-        beforeSend: args.beforeSend,
-        onStatus: args.onStatus,
-      }),
+    deliver: scenarioDeliver,
   });
   const firstContactInit = await firstContact.init();
   if (!firstContactInit?.ok) {
@@ -2564,17 +2556,7 @@ async function main() {
     activity: stage3Activity,
     store,
     candidateService,
-    deliver: (args) =>
-      replyFlow.deliverPreparedPlan(onebot, args.event, args.reply, {
-        plan: args.plan,
-        access: args.access,
-        sourceEventIds: args.sourceEventIds,
-        inputVersion: args.inputVersion,
-        accessVersion: args.accessVersion,
-        signal: args.signal,
-        beforeSend: args.beforeSend,
-        onStatus: args.onStatus,
-      }),
+    deliver: scenarioDeliver,
     logger,
   });
   // 晚安：只由原 Rhythm 的 preparing_sleep 最后窗口触发，复用唯一 60 秒
@@ -2592,17 +2574,7 @@ async function main() {
     store,
     chatExit,
     candidateService,
-    deliver: (args) =>
-      replyFlow.deliverPreparedPlan(onebot, args.event, args.reply, {
-        plan: args.plan,
-        access: args.access,
-        sourceEventIds: args.sourceEventIds,
-        inputVersion: args.inputVersion,
-        accessVersion: args.accessVersion,
-        signal: args.signal,
-        beforeSend: args.beforeSend,
-        onStatus: args.onStatus,
-      }),
+    deliver: scenarioDeliver,
     logger,
   });
   const goodnightInit = await goodnight.init();
