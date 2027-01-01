@@ -10,7 +10,7 @@ import {
   createLegacyEventSink,
   feedLegacyBatcher,
 } from "./compat/bridge-ingress.js";
-import { chat as aiChat } from "./ai.js";
+import { createCapabilityRuntime } from "./runtime/capability-bootstrap.js";
 import { Autonomy } from "./autonomy.js";
 import { ChatActivityTracker, IdleExitScheduler } from "./chat-activity.js";
 import { ChatExitManager } from "./chat-exit.js";
@@ -60,7 +60,6 @@ import { createLateStage3 as createLateStage3Runtime } from "./runtime/late-stag
 import { createModuleAdapterSelector } from "./runtime/module-adapter-selection.js";
 import { createConfigController as createConfigControllerRuntime, createMigrationPreviewProvider as createMigrationPreviewProviderRuntime, resolveStateRoot as resolveStateRootRuntime } from "./runtime/assembly-helpers.js";
 import { createQzoneToolPublisher as createQzoneToolPublisherRuntime } from "./runtime/tool-publishers.js";
-import { createCapabilityHost } from "./extensions/host.js";
 import { FollowUpScheduler } from "./follow-up.js";
 import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
 import { createQzoneScenarioCoordinator } from "./hub/scenarios/qzone.js";
@@ -176,8 +175,6 @@ import { cleanupDeletedSources } from "./security/derived-cleanup.js";
 import { SourceService } from "./sources/service.js";
 import { TypingIndicator } from "./gateway/typing.js";
 import { UserUnderstanding } from "./user-understanding.js";
-import { WebSearchClient } from "./web-search.js";
-import { fetchNanjingWeather } from "./weather.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -1050,12 +1047,9 @@ async function main() {
   await budget.recover();
   // 四类现有 provider 的能力门面：只统一取消/超时/usage/错误语义，
   // 预算仍由下面的 budgeted 包装在原调用边界记一次。
-  const webSearchClient = new WebSearchClient({ getConfig, logger });
-  const capabilityHost = createCapabilityHost({
-    chat: aiChat,
-    search: (options) => webSearchClient.search(options),
-    fetch: (options) => webSearchClient.fetch(options),
-    weather: fetchNanjingWeather,
+  const { webSearchClient, capabilityHost } = createCapabilityRuntime({
+    getConfig,
+    logger,
   });
   const budgetedChat = createBudgetedChat({
     chat: capabilityHost.chat,
