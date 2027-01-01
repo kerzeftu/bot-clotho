@@ -61,7 +61,6 @@ import { createModuleAdapterSelector } from "./runtime/module-adapter-selection.
 import { createConfigController as createConfigControllerRuntime, createMigrationPreviewProvider as createMigrationPreviewProviderRuntime, resolveStateRoot as resolveStateRootRuntime } from "./runtime/assembly-helpers.js";
 import { createQzoneToolPublisher as createQzoneToolPublisherRuntime } from "./runtime/tool-publishers.js";
 import { FollowUpScheduler } from "./follow-up.js";
-import { ScenarioScheduler } from "./hub/scenarios/scenario-scheduler.js";
 import { createQzoneScenarioCoordinator } from "./hub/scenarios/qzone.js";
 import { createPersistenceBootstrap } from "./runtime/persistence-bootstrap.js";
 import { AttentionService } from "./learning/attention-service.js";
@@ -135,8 +134,6 @@ import {
 } from "./hub/runtime-context.js";
 import { IngressService } from "./hub/ingress.js";
 import { IngressRouteDispatcher } from "./hub/ingress-router.js";
-import { FirstContactCoordinator } from "./hub/scenarios/first-contact.js";
-import { GroupParticipationCoordinator } from "./hub/scenarios/group-participation.js";
 import {
   canCollectEvent,
   canCollectTrustedNotice,
@@ -150,7 +147,6 @@ import { classifySupport } from "./hub/support.js";
 import { applyRelationshipSplit } from "./hub/identity-relationships.js";
 import { BindingCommandRouter } from "./hub/binding-commands.js";
 import { GoodnightPreferenceCommand } from "./hub/goodnight-preference.js";
-import { GoodnightCoordinator } from "./hub/scenarios/goodnight.js";
 import { createCandidateService } from "./hub/candidates/index.js";
 import { FriendRequestService } from "./hub/friend-requests.js";
 import { BindingService } from "./identity/binding.js";
@@ -161,6 +157,7 @@ import { UserUnderstanding } from "./user-understanding.js";
 import { createGovernanceRuntime } from "./runtime/governance-bootstrap.js";
 import { createSocialStateRuntime } from "./runtime/social-state-bootstrap.js";
 import { createScenarioDeliver } from "./runtime/scenario-delivery.js";
+import { createScenarioRuntime } from "./runtime/scenario-bootstrap.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -2525,7 +2522,7 @@ async function main() {
   // 不调用模型、不伪造 user 回合；真实发送仍走原 gateway/unit/attempt，
   // 发送成功后才写 assistant-only 引用并显式更新 bot 活动。
   const scenarioDeliver = createScenarioDeliver({ replyFlow, onebot });
-  const firstContact = new FirstContactCoordinator({
+  const scenarioRuntime = await createScenarioRuntime({
     storage,
     logger,
     getConfig,
@@ -2533,66 +2530,20 @@ async function main() {
     stage3: stage3State.instance,
     governance: hub,
     relationships,
-    activity: stage3Activity,
-    store,
-    readGate,
-    candidateService,
-    deliver: scenarioDeliver,
-  });
-  const firstContactInit = await firstContact.init();
-  if (!firstContactInit?.ok) {
-    throw new Error(
-      `初见生命周期恢复失败：${firstContactInit?.message ?? firstContactInit?.code}`,
-    );
-  }
-  // 群参与：只观察已合法 collection 的群消息；默认全关，候选低优先，
-  // 发送复用同一 Stage3/ActionService/gateway，不新增正文库或第二时钟。
-  groupParticipation = new GroupParticipationCoordinator({
-    getConfig,
-    getPersona: resolveScenarioPersona,
-    stage3: stage3State.instance,
-    readGate,
-    governance: hub,
-    activity: stage3Activity,
-    store,
-    candidateService,
-    deliver: scenarioDeliver,
-    logger,
-  });
-  // 晚安：只由原 Rhythm 的 preparing_sleep 最后窗口触发，复用唯一 60 秒
-  // 调度、Stage3Hub/actions/预算与唯一 gateway；原子预占 identity+周期，
-  // 本地模板零模型；真实 sent 后才写 assistant-only 引用与 bot 活动。
-  goodnight = new GoodnightCoordinator({
-    storage,
-    getConfig,
-    getPersona: resolveScenarioPersona,
-    stage3: stage3State.instance,
-    readGate,
     identity,
-    relationships,
     activity: stage3Activity,
     store,
+    readGate,
     chatExit,
     candidateService,
     deliver: scenarioDeliver,
-    logger,
+    followUp,
+    idleExit,
+    qzoneScenario,
   });
-  const goodnightInit = await goodnight.init();
-  if (!goodnightInit?.ok) {
-    throw new Error(
-      `晚安生命周期恢复失败：${goodnightInit?.message ?? goodnightInit?.code}`,
-    );
-  }
-  // 唯一生产 tick owner：回访/空闲收尾/群参与/晚安/空间场景都挂到同一个
-  // 60 秒场景调度；Autonomy 与 QzoneComments 不再保留各自的 60 秒生产 timer。
-  const scenarioScheduler = new ScenarioScheduler({ logger });
-  scenarioScheduler.register("follow-up", { tick: () => followUp.tick() });
-  scenarioScheduler.register("idle-exit", { tick: () => idleExit.tick() });
-  scenarioScheduler.register("group-participation", {
-    tick: () => groupParticipation.tick(),
-  });
-  scenarioScheduler.register("goodnight", { tick: () => goodnight.tick() });
-  scenarioScheduler.register("qzone-scenario", { tick: () => qzoneScenario.tick() });
+  const { firstContact, scenarioScheduler } = scenarioRuntime;
+  groupParticipation = scenarioRuntime.groupParticipation;
+  goodnight = scenarioRuntime.goodnight;
   // 进程内真实回执登记：覆盖 route 尚未登记、没有持久 attempt 的控制面
   // 发送（G1），并处理“回声先于 RPC 回执”的短暂窗口。
   const sentRegistry = createSentMessageRegistry();

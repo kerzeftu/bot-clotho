@@ -698,12 +698,13 @@ test("三处主动场景的 getPersona 调用携带受信 route/account 上下�
     assert.match(source, /routeId:/, `${label} 必须传 routeId`);
     assert.match(source, /purpose: "(first_contact|group_participation|goodnight)"/, `${label} 必须声明固定 purpose`);
   }
-  // index 中三处场景都使用统一 runtime provider，而不是旧 config-loader 闭包。
+  // 组合根只把统一 runtime provider 传给场景装配器；场景构造不再重复展开。
   const indexSource = readFileSync(
     path.resolve(import.meta.dirname, "../src/index.js"),
     "utf8",
   );
-  assert.equal((indexSource.match(/getPersona: resolveScenarioPersona/g) ?? []).length, 5);
+  assert.equal(indexSource.includes("createScenarioRuntime({"), true);
+  assert.equal((indexSource.match(/getPersona: resolveScenarioPersona/g) ?? []).length, 3);
   assert.equal(indexSource.includes("getPersona: () =>"), false);
   assert.equal(indexSource.includes("loadPersonaSnapshot({"), false);
 });
