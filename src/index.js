@@ -78,7 +78,6 @@ import {
 } from "./evolution/experience-memory-adapter.js";
 import { MemoryManager } from "./memory.js";
 import { createMemoryService } from "./memory/service.js";
-import { ProfileService } from "./memory/profile-service.js";
 import {
   RecallService,
   createMemoryRecallFacts,
@@ -121,7 +120,6 @@ import {
   isTrustedNoticeFact,
 } from "./core/notices.js";
 import { ActionService } from "./hub/actions.js";
-import { ActivityService } from "./hub/activity.js";
 import { createBudgetRuntime } from "./runtime/budget-bootstrap.js";
 import { createResourceMediaRuntime } from "./runtime/resource-media-bootstrap.js";
 import { createPersonaRuntime } from "./runtime/persona-bootstrap.js";
@@ -130,9 +128,7 @@ import {
   createBudgetedWebSearch,
 } from "./hub/budgeted-calls.js";
 import { DebugController } from "./hub/debug-controller.js";
-import { RhythmService } from "./hub/rhythm.js";
 import { Stage3Hub } from "./hub/stage3.js";
-import { RelationshipService } from "./memory/relationships.js";
 import {
   createEventRuntimeContext,
   runWithRuntimeContext,
@@ -163,6 +159,7 @@ import { cleanupDeletedSources } from "./security/derived-cleanup.js";
 import { TypingIndicator } from "./gateway/typing.js";
 import { UserUnderstanding } from "./user-understanding.js";
 import { createGovernanceRuntime } from "./runtime/governance-bootstrap.js";
+import { createSocialStateRuntime } from "./runtime/social-state-bootstrap.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -1109,12 +1106,17 @@ async function main() {
   } else {
     safeLog(logger, "error", "备份 manager 不可用，/api/cutover 暂不可用");
   }
-  const profileService = new ProfileService(storage, {
+  const {
+    profile: profileService,
+    activity: stage3Activity,
+    relationships,
+    rhythm,
+  } = await createSocialStateRuntime({
+    storage,
     sources,
     learning,
     logger,
   });
-  await profileService.init();
   // typed 更正的真实接收入口：采集/来源登记后、进入 batcher 与旧 provider 槽之前，
   // 只做本地受限修订；缺 access 时不落修订。
   const noteInputMediaInbound = createInputMediaInboundHook({
@@ -1127,15 +1129,6 @@ async function main() {
   // 重放删除/撤权投影时就要能失效关系与活动派生。
   const stage3State = { instance: null };
   const stage3 = createLateStage3(stage3State, logger);
-  const stage3Activity = new ActivityService(storage);
-  const stage3ActivityRecovery = await stage3Activity.recover();
-  if (!stage3ActivityRecovery.ok) {
-    throw new Error(
-      `活动状态恢复失败：${stage3ActivityRecovery.message ?? stage3ActivityRecovery.code}`,
-    );
-  }
-  const relationships = new RelationshipService(storage, { getPolicy: () => ({}) });
-  const rhythm = new RhythmService(storage);
   const activityRef = { current: stage3Activity };
   let engine = null;
   let memory = null;
