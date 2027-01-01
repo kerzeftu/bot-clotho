@@ -99,8 +99,6 @@ import { QzonePublisher } from "./qzone.js";
 import { createQzoneEdge } from "./edges/qzone.js";
 import { createWebServer, listenLocal } from "./server.js";
 import { CutoverService } from "./cutover/service.js";
-import { TemplateHost } from './bridges/template-host.js';
-import { TemplateOwners } from './bridges/template-owners.js';
 import { StickerLibrary } from "./stickers.js";
 import { imageCopy } from './media/image-compression.js';
 import { createResourceAuthority } from "./resources/authority.js";
@@ -159,6 +157,7 @@ import { createScenarioRuntime } from "./runtime/scenario-bootstrap.js";
 import { createCommandBoundaries } from "./runtime/command-boundaries.js";
 import { createReconnectHandler } from "./runtime/reconnect.js";
 import { createRuntimeStartup } from "./runtime/runtime-startup.js";
+import { createTemplateRuntime } from "./runtime/template-runtime.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -3328,12 +3327,15 @@ async function main() {
   // Changing the owner plane needs a clean boot: saved config alone cannot
   // prove that legacy sockets and pending transports have drained.
   let templateReady = false;
-  templateHost = new TemplateHost({
-    owners: new TemplateOwners({accountService:personaAccountService, personaRuntime, snapshotService:personaSnapshotService}),
-    getConfig, guardSend:sendGuard,
-    ready:() => templateReady && gate.isBusinessReadEnabled(),
-    admit:handleLegacyFallbackEvent,
-    fence:lease => batcher.cancelAccount(lease.nativeId,{namespace:lease.namespace}),
+  templateHost = createTemplateRuntime({
+    accountService: personaAccountService,
+    personaRuntime,
+    snapshotService: personaSnapshotService,
+    getConfig,
+    guardSend: sendGuard,
+    ready: () => templateReady && gate.isBusinessReadEnabled(),
+    admit: handleLegacyFallbackEvent,
+    fence: (lease) => batcher.cancelAccount(lease.nativeId, { namespace: lease.namespace }),
   });
 
   const reconnect = createReconnectHandler({
