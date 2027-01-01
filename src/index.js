@@ -110,13 +110,9 @@ import { PersonaDraftService } from "./persona/studio/draft-service.js";
 import { PersonaPublishService } from "./persona/publish-service.js";
 import { AccountService } from "./identity/account-service.js";
 import { StickerLibrary } from "./stickers.js";
-import { ResourceRepository } from "./resources/repository.js";
 import { imageCopy } from './media/image-compression.js';
 import { createResourceAuthority } from "./resources/authority.js";
-import { InputMediaStore } from "./input-media/store.js";
-import { createInputMediaService, createInputMediaInboundHook } from "./input-media/service.js";
-import { MediaGenerationStore } from "./media-generation/store.js";
-import { createMediaGenerationService } from "./media-generation/service.js";
+import { createInputMediaInboundHook } from "./input-media/service.js";
 import { Store } from "./store.js";
 import {
   conversationKeyFor,
@@ -133,6 +129,7 @@ import {
 import { ActionService } from "./hub/actions.js";
 import { ActivityService } from "./hub/activity.js";
 import { createBudgetRuntime } from "./runtime/budget-bootstrap.js";
+import { createResourceMediaRuntime } from "./runtime/resource-media-bootstrap.js";
 import {
   createBudgetedChat,
   createBudgetedWebSearch,
@@ -1116,57 +1113,17 @@ async function main() {
   if (!sourcesInit.ok) {
     throw new Error(`治理日志不可用：${sourcesInit.message ?? sourcesInit.code}`);
   }
-  // 资源唯一权威：SQLite 元数据 + 受控文件；来源复核复用 SourceService
-  // 的真实当前版本，不另建第二套 access/source 事实。
-  const resources = new ResourceRepository({
-    storage,
-    root: stateRoot,
-    sourceRecords: (keys) => sources.sourceRecords(keys),
-    logger,
-  });
-  await resources.init();
-  try {
-    const cleaned = await resources.cleanup();
-    if (cleaned?.temporary?.removed || cleaned?.expired?.cleaned) {
-      safeLog(
-        logger,
-        "info",
-        `资源清理：临时 ${cleaned.temporary.removed}，过期 ${cleaned.expired.cleaned}`,
-      );
-    }
-  } catch (error) {
-    safeLog(logger, "warn", `资源启动清理失败：${error?.message ?? error}`);
-  }
-  // 输入媒体只保存有界派生文本与任务状态；二进制仍只在资源仓库。
-  const inputMediaStore = new InputMediaStore(storage);
-  const inputMedia = createInputMediaService({
-    resources,
-    sources,
-    store: inputMediaStore,
-    budget,
-    logger,
-  });
-  // 生成媒体：默认关闭；任务/尝试/usage 持久化，资源仍只进 ResourceRepository。
-  const mediaGenerationStore = new MediaGenerationStore(storage);
-  const generation = createMediaGenerationService({
-    resources,
-    sources,
-    store: mediaGenerationStore,
-    budget,
-    logger,
-  });
-  try {
-    const recovered = await generation.recover();
-    if (recovered?.tasks > 0 || recovered?.attempts > 0) {
-      safeLog(
-        logger,
-        "info",
-        `生成媒体恢复：任务 ${recovered.tasks}，尝试 ${recovered.attempts}`,
-      );
-    }
-  } catch (error) {
-    safeLog(logger, "warn", `生成媒体恢复失败：${error?.message ?? error}`);
-  }
+  const { resources, inputMediaStore, inputMedia, generation } =
+    await createResourceMediaRuntime({
+      storage,
+      stateRoot,
+      sources,
+      budget,
+      logger: {
+        info: (message, error) => safeLog(logger, "info", message, error),
+        warn: (message, error) => safeLog(logger, "warn", message, error),
+      },
+    });
   const lists = new ListService(storage);
   const hub = new GovernanceHub({
     storage,
