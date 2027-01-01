@@ -145,8 +145,6 @@ import {
 } from "./hub/runtime-policy.js";
 import { classifySupport } from "./hub/support.js";
 import { applyRelationshipSplit } from "./hub/identity-relationships.js";
-import { BindingCommandRouter } from "./hub/binding-commands.js";
-import { GoodnightPreferenceCommand } from "./hub/goodnight-preference.js";
 import { createCandidateService } from "./hub/candidates/index.js";
 import { FriendRequestService } from "./hub/friend-requests.js";
 import { BindingService } from "./identity/binding.js";
@@ -158,6 +156,7 @@ import { createGovernanceRuntime } from "./runtime/governance-bootstrap.js";
 import { createSocialStateRuntime } from "./runtime/social-state-bootstrap.js";
 import { createScenarioDeliver } from "./runtime/scenario-delivery.js";
 import { createScenarioRuntime } from "./runtime/scenario-bootstrap.js";
+import { createCommandBoundaries } from "./runtime/command-boundaries.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -2550,27 +2549,20 @@ async function main() {
   gatewayState.register("sent-message-registry", sentRegistry);
 
   const binding = new BindingService(identity);
-  const bindingRouter = new BindingCommandRouter({
-    binding,
-    getConfig,
-    gate,
-    canDeliver: (event, options) => hub.canDeliver(event, options),
-    logger,
-    queue: delivery,
-    journal,
-    registry: sentRegistry,
-  });
   // 主动晚安偏好的唯一可信入口：私聊显式命令，写原关系 contact_preference；
   // 回复复用控制面静默发送，不进模型/历史。
-  const goodnightPreference = new GoodnightPreferenceCommand({
+  const { bindingRouter, goodnightPreference } = createCommandBoundaries({
     identity,
+    binding,
     relationships,
     getConfig,
     gate,
     canDeliver: (event, options) => hub.canDeliver(event, options),
-    send: (adapter, event, text) =>
-      bindingRouter.sendControl(adapter, event, text),
+    sendControl: (adapter, event, text) => bindingRouter.sendControl(adapter, event, text),
     logger,
+    queue: delivery,
+    journal,
+    registry: sentRegistry,
   });
   const eventState = createEventState();
   const rememberEvent = eventState.remember;
