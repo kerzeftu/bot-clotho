@@ -101,14 +101,8 @@ import { QzonePublisher } from "./qzone.js";
 import { createQzoneEdge } from "./edges/qzone.js";
 import { createWebServer, listenLocal } from "./server.js";
 import { CutoverService } from "./cutover/service.js";
-import { PersonaService } from "./persona/identity-service.js";
-import { PersonaRuntime } from "./persona/runtime.js";
 import { TemplateHost } from './bridges/template-host.js';
 import { TemplateOwners } from './bridges/template-owners.js';
-import { PersonaSnapshotService } from "./persona/studio/snapshot-service.js";
-import { PersonaDraftService } from "./persona/studio/draft-service.js";
-import { PersonaPublishService } from "./persona/publish-service.js";
-import { AccountService } from "./identity/account-service.js";
 import { StickerLibrary } from "./stickers.js";
 import { imageCopy } from './media/image-compression.js';
 import { createResourceAuthority } from "./resources/authority.js";
@@ -130,6 +124,7 @@ import { ActionService } from "./hub/actions.js";
 import { ActivityService } from "./hub/activity.js";
 import { createBudgetRuntime } from "./runtime/budget-bootstrap.js";
 import { createResourceMediaRuntime } from "./runtime/resource-media-bootstrap.js";
+import { createPersonaRuntime } from "./runtime/persona-bootstrap.js";
 import {
   createBudgetedChat,
   createBudgetedWebSearch,
@@ -1056,58 +1051,20 @@ async function main() {
   });
 
   const identity = new IdentityService(storage);
-  // 07-Persona 运行时：账号绑定 → 冻结包快照，供 Engine 与主动场景只读解析。
-  // 兼容开关来自显式配置 persona.runtimeMode（默认 legacy-global 保留旧行为）。
-  const personaAccountService = new AccountService(storage);
-  const personaService = new PersonaService(storage);
-  const personaSnapshotService = new PersonaSnapshotService(storage);
-  const personaPublishService = new PersonaPublishService(storage, {
+  const {
+    personaAccountService,
     personaService,
-    snapshotService: personaSnapshotService,
-  });
-  const personaDraftService = new PersonaDraftService(storage);
-  const personaRuntime = new PersonaRuntime({
-    accountService: personaAccountService,
-    personaService,
-    snapshotService: personaSnapshotService,
-    getConfig,
-    warn: (message) => safeLog(logger, "warn", message),
+    personaSnapshotService,
+    personaPublishService,
+    personaDraftService,
+    personaRuntime,
+    resolveScenarioPersona,
+  } = createPersonaRuntime({
     storage,
+    getConfig,
+    logger,
+    warn: (message) => safeLog(logger, "warn", message),
   });
-  const resolveScenarioPersona = async (context = null) => {
-    const result = await personaRuntime.resolve({
-      accountId: null,
-      routeId:
-        typeof context?.routeId === "string" && context.routeId
-          ? context.routeId
-          : null,
-      purpose:
-        typeof context?.purpose === "string" && context.purpose
-          ? context.purpose
-          : "chat",
-      pinned: context?.pinned ?? null,
-    });
-    if (!result?.ok) {
-      safeLog(
-        logger,
-        "warn",
-        `场景人格解析失败：${result?.message ?? result?.code ?? "unknown"}`,
-      );
-      return null;
-    }
-    const resolved = result.value;
-    const snapshot = resolved.snapshot;
-    // 场景候选/门需要在执行前钉住并复核人格版本；保留原 snapshot 字段，
-    // 同时暴露解析结果的版本与来源，避免再解析第二套人格事实。
-    return {
-      ...snapshot,
-      personaId: resolved.personaId ?? snapshot?.personaId ?? null,
-      bindingRev: resolved.bindingRev ?? null,
-      packageRev: resolved.packageRev ?? snapshot?.packageRev ?? null,
-      bindingActive: resolved.bindingActive === true,
-      personaSource: resolved.personaSource ?? null,
-    };
-  };
   const sources = new SourceService(storage);
   const sourcesInit = await sources.init();
   if (!sourcesInit.ok) {
